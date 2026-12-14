@@ -1,19 +1,17 @@
 package server
 
 import (
-	"bufio"
 	"bytes"
-	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
 )
@@ -50,76 +48,33 @@ var securityHeaders = map[string]string{
 	"X-Xss-Protection":                  "0",
 }
 
-// recorder remembers the status of a response, for the request log. It lets a WebSocket upgrade hijack the
-// connection.
-type recorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (r *recorder) WriteHeader(status int) {
-	if r.status == 0 {
-		r.status = status
-	}
-
-	r.ResponseWriter.WriteHeader(status)
-}
-
-func (r *recorder) Write(data []byte) (int, error) {
-	if r.status == 0 {
-		r.status = http.StatusOK
-	}
-
-	return r.ResponseWriter.Write(data)
-}
-
-func (r *recorder) Flush() {
-	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
-	}
-}
-
-func (r *recorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	hijacker, ok := r.ResponseWriter.(http.Hijacker)
-	if !ok {
-		return nil, nil, errors.New("the response cannot be hijacked")
-	}
-
-	r.status = http.StatusSwitchingProtocols
-
-	return hijacker.Hijack()
-}
-
-func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
-
 // Common sets up every request: its id (the X-Request-Id a proxy or the client sent, if usable, or a new one), which
 // its response tells, the security headers, and one log line once it is answered (info, warn for 4xx, error for 5xx),
 // with the client's address as TRUST_PROXY says to take it.
-func Common(next http.Handler, logger *slog.Logger, clientIP ClientIP) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func Common(logger *slog.Logger, clientIP ClientIP) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		start := time.Now()
+		r := c.Request
 		id := requestid.From(r.Header.Get(requestid.Key))
 		ip := clientIP(r)
 
 		for key, value := range securityHeaders {
-			w.Header().Set(key, value)
+			c.Header(key, value)
 		}
 
-		w.Header().Set(requestid.Key, id)
+		c.Header(requestid.Key, id)
 
-		rec := &recorder{ResponseWriter: w}
 		ctx := withClientIP(requestid.With(r.Context(), id), ip)
+		c.Request = r.WithContext(ctx)
 
-		next.ServeHTTP(rec, r.WithContext(ctx))
+		c.Next()
 
 		if slices.Contains(unloggedPaths, r.URL.Path) {
 			return
 		}
 
-		status := rec.status
-		if status == 0 {
-			status = http.StatusOK
-		}
+		// A WebSocket handshake is 101 Switching Protocols, which gin records before the connection is hijacked
+		status := c.Writer.Status()
 
 		level := slog.LevelInfo
 		if status >= 500 {
@@ -138,7 +93,7 @@ func Common(next http.Handler, logger *slog.Logger, clientIP ClientIP) http.Hand
 			slog.Group("res", slog.Int("statusCode", status)),
 			slog.Int64("durationMs", time.Since(start).Milliseconds()),
 		)
-	})
+	}
 }
 
 // IsAllowedOrigin tells whether a request from a browser page at origin may use the API: the page is the gateway's
@@ -155,33 +110,35 @@ func IsAllowedOrigin(origin, host string, allowed []string) bool {
 
 // CORS answers cross-origin requests to the GraphQL endpoint: with credentials for an allowed origin, and with nothing
 // for any other, so that the browser refuses to share the response.
-func CORS(next http.Handler, allowed []string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Whether a response may be shared depends on the Origin header
-		w.Header().Add("Vary", "Origin")
+func CORS(allowed []string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		header := c.Writer.Header()
 
-		origin := r.Header.Get("Origin")
+		// Whether a response may be shared depends on the Origin header
+		header.Add("Vary", "Origin")
+
+		origin := c.GetHeader("Origin")
 		ok := origin != "" && slices.Contains(allowed, origin)
 
 		if ok {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			header.Set("Access-Control-Allow-Origin", origin)
+			header.Set("Access-Control-Allow-Credentials", "true")
 		}
 
-		if r.Method == http.MethodOptions {
+		if c.Request.Method == http.MethodOptions {
 			if ok {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST")
-				w.Header().Set("Access-Control-Allow-Headers", "content-type, "+CSRFHeader)
-				w.Header().Set("Access-Control-Max-Age", "600")
+				header.Set("Access-Control-Allow-Methods", "GET, POST")
+				header.Set("Access-Control-Allow-Headers", "content-type, "+CSRFHeader)
+				header.Set("Access-Control-Max-Age", "600")
 			}
 
-			w.WriteHeader(http.StatusNoContent)
+			c.AbortWithStatus(http.StatusNoContent)
 
 			return
 		}
 
-		next.ServeHTTP(w, r)
-	})
+		c.Next()
+	}
 }
 
 // Content types a cross-site page can send without a CORS preflight.
@@ -190,16 +147,16 @@ var simpleContentTypes = []string{"application/x-www-form-urlencoded", "multipar
 // CSRF refuses a request a cross-site page could send without a CORS preflight (a GET, or a POST that is not JSON)
 // unless it carries the CSRF header, which such a page cannot add. JSON requests and WebSocket handshakes (whose
 // origin is checked) pass.
-func CSRF(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(CSRFHeader) == "" && !isWebSocket(r) && isNonPreflighted(r) {
-			writeErrors(w, http.StatusForbidden, "Required CSRF header(s) not present")
+func CSRF() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.GetHeader(CSRFHeader) == "" && !isWebSocket(c.Request) && isNonPreflighted(c.Request) {
+			abortWithError(c, http.StatusForbidden, "Required CSRF header(s) not present")
 
 			return
 		}
 
-		next.ServeHTTP(w, r)
-	})
+		c.Next()
+	}
 }
 
 func isNonPreflighted(r *http.Request) bool {
@@ -225,48 +182,40 @@ func isWebSocket(r *http.Request) bool {
 }
 
 // LimitBody refuses a body over BodyLimit with 413, before GraphQL reads it.
-func LimitBody(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func LimitBody() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		r := c.Request
 		if r.Body == nil || r.Body == http.NoBody {
-			next.ServeHTTP(w, r)
+			c.Next()
 
 			return
 		}
 
 		if r.ContentLength > BodyLimit {
-			writeErrors(w, http.StatusRequestEntityTooLarge, "Request body is too large.")
+			abortWithError(c, http.StatusRequestEntityTooLarge, "Request body is too large.")
 
 			return
 		}
 
 		body, err := io.ReadAll(io.LimitReader(r.Body, BodyLimit+1))
 		if err != nil {
-			writeErrors(w, http.StatusBadRequest, "The request body could not be read.")
+			abortWithError(c, http.StatusBadRequest, "The request body could not be read.")
 
 			return
 		}
 
 		if len(body) > BodyLimit {
-			writeErrors(w, http.StatusRequestEntityTooLarge, "Request body is too large.")
+			abortWithError(c, http.StatusRequestEntityTooLarge, "Request body is too large.")
 
 			return
 		}
 
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		next.ServeHTTP(w, r)
-	})
+		c.Next()
+	}
 }
 
-// writeErrors answers with a GraphQL response of one error.
-func writeErrors(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"message": message}}})
-}
-
-// writeJSON answers with a JSON body.
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+// abortWithError answers with a GraphQL response of one error, and runs no further handler.
+func abortWithError(c *gin.Context, status int, message string) {
+	c.AbortWithStatusJSON(status, gin.H{"errors": []gin.H{{"message": message}}})
 }

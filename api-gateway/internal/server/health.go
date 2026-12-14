@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
@@ -21,8 +22,9 @@ const Unreachable = "UNREACHABLE"
 
 // Readiness is GET /readyz: every backend answers grpc.health.v1 Check with SERVING (200), or not (503), with the
 // status of each.
-func Readiness(c *clients.Clients, logger *slog.Logger) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func Readiness(backends *clients.Clients, logger *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		r := c.Request
 		services := map[string]string{}
 		ready := true
 
@@ -31,7 +33,7 @@ func Readiness(c *clients.Clients, logger *slog.Logger) http.Handler {
 			wg sync.WaitGroup
 		)
 
-		for name, client := range c.Health {
+		for name, client := range backends.Health {
 			wg.Go(func() {
 				ctx, cancel := context.WithTimeout(r.Context(), HealthTimeout)
 				defer cancel()
@@ -58,11 +60,11 @@ func Readiness(c *clients.Clients, logger *slog.Logger) http.Handler {
 		if !ready {
 			// Probes do not log their requests, so a gateway that is not ready says why here
 			logger.WarnContext(r.Context(), "Not ready", "services", services)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "error", "services": services})
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "services": services})
 
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "services": services})
-	})
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "services": services})
+	}
 }

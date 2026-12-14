@@ -7,10 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/gin-gonic/gin"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/parser"
 )
@@ -66,6 +68,11 @@ func TestIsAllowedOrigin(t *testing.T) {
 	}
 }
 
+func TestMain(m *testing.M) {
+	gin.SetMode(gin.TestMode)
+	os.Exit(m.Run())
+}
+
 func serve(handler http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
@@ -73,13 +80,21 @@ func serve(handler http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	return w
 }
 
-var ok = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-	_, _ = io.Copy(io.Discard, r.Body)
-	w.WriteHeader(http.StatusOK)
-})
+// router routes any method on / through the middleware to a handler that reads the body and answers 200.
+func router(middleware ...gin.HandlerFunc) *gin.Engine {
+	engine := gin.New()
+	engine.Any("/", append(middleware, ok)...)
+
+	return engine
+}
+
+func ok(c *gin.Context) {
+	_, _ = io.Copy(io.Discard, c.Request.Body)
+	c.Status(http.StatusOK)
+}
 
 func TestCSRF(t *testing.T) {
-	handler := CSRF(ok)
+	handler := router(CSRF())
 
 	refused := []*http.Request{
 		httptest.NewRequest(http.MethodGet, "/?query={postCount}", nil),
@@ -117,7 +132,7 @@ func TestCSRF(t *testing.T) {
 }
 
 func TestCORS(t *testing.T) {
-	handler := CORS(ok, []string{"https://app.example.com"})
+	handler := router(CORS([]string{"https://app.example.com"}))
 
 	preflight := httptest.NewRequest(http.MethodOptions, "/", nil)
 	preflight.Header.Set("Origin", "https://app.example.com")
@@ -139,7 +154,7 @@ func TestCORS(t *testing.T) {
 }
 
 func TestLimitBody(t *testing.T) {
-	handler := LimitBody(ok)
+	handler := router(LimitBody())
 
 	if w := serve(handler, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(strings.Repeat("x", BodyLimit+1)))); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("over the limit: %d", w.Code)
@@ -158,7 +173,7 @@ func TestLimitBody(t *testing.T) {
 }
 
 func TestCommon(t *testing.T) {
-	handler := Common(ok, slog.New(slog.DiscardHandler), TrustProxy(""))
+	handler := router(Common(slog.New(slog.DiscardHandler), TrustProxy("")))
 
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("X-Request-Id", "abc-123")
@@ -189,5 +204,35 @@ func TestNoIntrospection(t *testing.T) {
 		if (got != nil) != refused {
 			t.Errorf("%s: %v", query, got)
 		}
+	}
+}
+
+func TestRoutes(t *testing.T) {
+	handler := New(Options{Logger: slog.New(slog.DiscardHandler)})
+
+	for _, test := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, LivenessPath, http.StatusOK},
+		{http.MethodHead, LivenessPath, http.StatusOK},
+		{http.MethodPost, LivenessPath, http.StatusMethodNotAllowed},
+		{http.MethodGet, LivenessPath + "/", http.StatusNotFound},
+		{http.MethodGet, "/graphiql", http.StatusOK},
+		{http.MethodGet, "/nowhere", http.StatusNotFound},
+		{http.MethodGet, "/?query={__typename}", http.StatusForbidden},
+	} {
+		w := serve(handler, httptest.NewRequest(test.method, test.path, nil))
+		if w.Code != test.want {
+			t.Errorf("%s %s: %d, want %d", test.method, test.path, w.Code, test.want)
+		}
+
+		if w.Header().Get("X-Request-Id") == "" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s %s: headers %v", test.method, test.path, w.Header())
+		}
+	}
+
+	if w := serve(New(Options{Logger: slog.New(slog.DiscardHandler), Production: true}), httptest.NewRequest(http.MethodGet, "/graphiql", nil)); w.Code != http.StatusNotFound {
+		t.Errorf("GraphiQL in production: %d", w.Code)
 	}
 }
