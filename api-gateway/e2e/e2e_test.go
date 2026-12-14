@@ -287,7 +287,7 @@ func TestPostsAndComments(t *testing.T) {
 	author, authorID, _ := newUser(t, "Author")
 	reader, readerID, _ := newUser(t, "Reader")
 
-	created := author.ok(`mutation { createPost(data: { title: "Hello Go", body: "Ported from NestJS", published: true }) { post { id title published author { id } } } }`, nil)
+	created := author.ok(`mutation { createPost(data: { title: "Hello Go", body: "Written in Go", published: true }) { post { id title published author { id } } } }`, nil)
 	postID := path(created, "createPost", "post", "id").(string)
 
 	if path(created, "createPost", "post", "author", "id") != authorID {

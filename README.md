@@ -2,8 +2,6 @@
 
 A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](https://react.dev/) web app, a [GraphQL](https://graphql.org/) API gateway and [gRPC](https://grpc.io/) microservices, with the back end written in [Go](https://go.dev/). It is meant for learning and as a starting point for new projects.
 
-It is a port of [full-stack-react-nestjs-graphql-microservices](https://github.com/benjsicam/full-stack-react-nestjs-graphql-microservices), which builds the same app with NestJS: the GraphQL schema, the gRPC contracts, the web app, the behaviour of every operation and the deployment are the same; the gateway and the microservices are Go.
-
 ## Features
 
 - **Web app**: a React single-page app built with [Vite](https://vite.dev/): sign up, log in, reset a forgotten password, manage the account, and write, edit and comment on posts, with new posts and comments appearing live.
@@ -212,7 +210,7 @@ Emails never hold up or fail the user's action: the gateway sends them after ans
 
 #### Filtering and Sorting
 
-List fields (`users`, `posts`, `myPosts`, `comments`, and the `posts` and `comments` of a user or post) and the `*Count` queries take a `where` argument, and list fields also take `orderBy`. Both mirror Prisma Client's inputs (as the NestJS version, built on Prisma, did), so the gateway passes them to the microservices unchanged, as JSON in the `commons.Query` gRPC message:
+List fields (`users`, `posts`, `myPosts`, `comments`, and the `posts` and `comments` of a user or post) and the `*Count` queries take a `where` argument, and list fields also take `orderBy`. Both mirror Prisma Client's inputs, so the gateway passes them to the microservices unchanged, as JSON in the `commons.Query` gRPC message:
 
 ```graphql
 {
@@ -276,7 +274,7 @@ Every service logs with Go's [`log/slog`](https://pkg.go.dev/log/slog): one JSON
 | --- | --- | --- |
 | `LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` | `info` |
 | `LOG_FORMAT` | `json`, or `pretty` for a terminal (`key=value` lines) | `pretty` when `APP_ENV=development`, `json` otherwise |
-| `APP_ENV` | `production`, `development` or `test` (the NestJS version's `NODE_ENV`) | `production` in the images |
+| `APP_ENV` | `production`, `development` or `test` | `production` in the images |
 | `GRPC_TIMEOUT_MS` (gateway) | Deadline of each call to a microservice, in milliseconds | `10000` |
 
 - **Request ids**: the gateway takes the id from an `X-Request-Id` header (from a proxy in front of it, or the client) when it is usable (up to 128 letters, digits and `._:-`), or makes one, and answers it in the `X-Request-Id` response header. It sends it to the microservices in the `x-request-id` gRPC metadata of every call, so every log line of a request, in every service, carries the same `requestId`. Each subscription operation over WebSocket gets one of its own.
