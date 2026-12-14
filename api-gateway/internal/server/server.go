@@ -1,4 +1,4 @@
-// Package server is the gateway's HTTP server: GraphQL on / (with subscriptions over WebSocket, the graphql-ws
+// Package server is the gateway's HTTP server, a gin router: GraphQL on / (with subscriptions over WebSocket, the graphql-ws
 // protocol), GraphiQL on /graphiql outside production, and the probes on /healthz and /readyz.
 package server
 
@@ -15,6 +15,7 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
 	coderws "github.com/coder/websocket"
+	"github.com/gin-gonic/gin"
 	"github.com/vektah/gqlparser/v2/ast"
 
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
@@ -50,31 +51,47 @@ func withClientIP(ctx context.Context, ip string) context.Context {
 	return context.WithValue(ctx, clientIPKey, ip)
 }
 
-// New is the gateway's HTTP handler.
-func New(options Options) http.Handler {
-	mux := http.NewServeMux()
-
-	mux.Handle("/{$}", CORS(CSRF(LimitBody(GraphQL(options))), options.CORSOrigins))
-	mux.HandleFunc("GET "+LivenessPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.Handle("GET "+ReadinessPath, Readiness(options.Clients, options.Logger))
-
-	if !options.Production {
-		// GraphiQL's requests are JSON, which needs no CSRF header, but its schema fetch may be a GET
-		mux.Handle("GET /graphiql", playground.Handler("GraphiQL", "/", playground.WithGraphiqlFetcherHeaders(map[string]string{CSRFHeader: "graphiql"})))
-	}
-
+// New is the gateway's HTTP handler: a gin router.
+func New(options Options) *gin.Engine {
 	clientIP := options.ClientIP
 	if clientIP == nil {
 		clientIP = TrustProxy("")
 	}
 
-	return Common(mux, options.Logger, clientIP)
+	router := gin.New()
+
+	// Paths are matched as they are, as the routes are written: no redirects to another path
+	router.RedirectTrailingSlash = false
+	router.RedirectFixedPath = false
+	// A known path asked with another method is 405 Method Not Allowed, with the Allow header
+	router.HandleMethodNotAllowed = true
+	// The client's address is taken as TRUST_PROXY says (see Common), never from gin's ClientIP
+	_ = router.SetTrustedProxies(nil)
+
+	router.Use(Common(options.Logger, clientIP))
+
+	router.Any("/", CORS(options.CORSOrigins), CSRF(), LimitBody(), GraphQL(options))
+	getOrHead(router, LivenessPath, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	getOrHead(router, ReadinessPath, Readiness(options.Clients, options.Logger))
+
+	if !options.Production {
+		// GraphiQL's requests are JSON, which needs no CSRF header, but its schema fetch may be a GET
+		getOrHead(router, "/graphiql", gin.WrapH(playground.Handler("GraphiQL", "/",
+			playground.WithGraphiqlFetcherHeaders(map[string]string{CSRFHeader: "graphiql"}))))
+	}
+
+	return router
+}
+
+// getOrHead routes GET and HEAD on a path to a handler.
+func getOrHead(router *gin.Engine, path string, handler gin.HandlerFunc) {
+	router.Match([]string{http.MethodGet, http.MethodHead}, path, handler)
 }
 
 // GraphQL is the GraphQL endpoint.
-func GraphQL(options Options) http.Handler {
+func GraphQL(options Options) gin.HandlerFunc {
 	srv := handler.New(options.Schema)
 	limit := int64(BodyLimit)
 
@@ -125,7 +142,10 @@ func GraphQL(options Options) http.Handler {
 		return next(ctx)
 	})
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return func(c *gin.Context) {
+		var w http.ResponseWriter = c.Writer
+
+		r := c.Request
 		ip, _ := r.Context().Value(clientIPKey).(string)
 		request := &reqctx.Request{ClientIP: ip, Cookies: r.Cookies()}
 		ctx := r.Context()
@@ -133,7 +153,7 @@ func GraphQL(options Options) http.Handler {
 		if isWebSocket(r) {
 			// Browsers send cookies with a WebSocket handshake but no CORS preflight
 			if !IsAllowedOrigin(r.Header.Get("Origin"), r.Host, options.CORSOrigins) {
-				writeErrors(w, http.StatusForbidden, "Origin not allowed")
+				abortWithError(c, http.StatusForbidden, "Origin not allowed")
 
 				return
 			}
@@ -150,7 +170,7 @@ func GraphQL(options Options) http.Handler {
 		}
 
 		srv.ServeHTTP(w, r.WithContext(reqctx.With(ctx, request)))
-	})
+	}
 }
 
 // getOnly answers a mutation sent with GET with 405 Method Not Allowed, which gqlgen answers with 406.

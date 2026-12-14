@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph"
@@ -74,7 +75,10 @@ func main() {
 		Logger: logger,
 	}
 
-	handler := server.New(server.Options{
+	// No debug output from gin: requests are logged by the server's own middleware (see server.Common)
+	gin.SetMode(gin.ReleaseMode)
+
+	router := server.New(server.Options{
 		Schema:      graph.NewExecutableSchema(graph.Config{Resolvers: resolver}),
 		Clients:     backends,
 		Logger:      logger,
@@ -88,7 +92,7 @@ func main() {
 
 	httpServer := &http.Server{
 		Addr:              net.JoinHostPort("", cfg.Port),
-		Handler:           handler,
+		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return base },

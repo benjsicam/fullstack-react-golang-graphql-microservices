@@ -18,7 +18,7 @@ It is a port of [full-stack-react-nestjs-graphql-microservices](https://github.c
 | Layer | Technologies |
 | --- | --- |
 | Web app | React, Vite, [TanStack Query](https://tanstack.com/query), [React Router](https://reactrouter.com/), [GraphQL Code Generator](https://the-guild.dev/graphql/codegen), nginx |
-| API gateway | Go, [gqlgen](https://gqlgen.com/) on `net/http`, the [`graphql-ws`](https://github.com/enisdenjo/graphql-ws) protocol, [dataloadgen](https://github.com/vikstrous/dataloadgen), [golang-jwt](https://github.com/golang-jwt/jwt) |
+| API gateway | Go, [gqlgen](https://gqlgen.com/) on [Gin](https://gin-gonic.com/), the [`graphql-ws`](https://github.com/enisdenjo/graphql-ws) protocol, [dataloadgen](https://github.com/vikstrous/dataloadgen), [golang-jwt](https://github.com/golang-jwt/jwt) |
 | Microservices | Go, [grpc-go](https://github.com/grpc/grpc-go), Protocol Buffers, [pgx](https://github.com/jackc/pgx), [go-redis](https://github.com/redis/go-redis), `html/template` and [go-mail](https://github.com/wneessen/go-mail) (mail) |
 | Data | [PostgreSQL](https://www.postgresql.org/), [PgBouncer](https://www.pgbouncer.org/), [Redis](https://redis.io/) |
 | Tooling | Go 1.26, `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc`, `log/slog`, TypeScript, ESLint, Vitest, GNU Make |
@@ -158,7 +158,7 @@ Designing a GraphQL API starts with [graph theory](https://en.wikipedia.org/wiki
 
 `api-gateway/` is a Go GraphQL API. It listens for client requests and calls the right microservices to fulfill them.
 
-The gateway is schema first: [`schema.graphql`](api-gateway/schema.graphql) is the source of truth, and [gqlgen](https://gqlgen.com/) generates the executor and the models from it (`make gqlgen`, configured by `api-gateway/gqlgen.yml`), while the resolvers in `api-gateway/graph/*.resolvers.go` are written by hand. It is served on `net/http`, with subscriptions over WebSocket on the same endpoint (the [`graphql-ws`](https://github.com/enisdenjo/graphql-ws) protocol), fanned out through Redis pub/sub so that any replica can serve them.
+The gateway is schema first: [`schema.graphql`](api-gateway/schema.graphql) is the source of truth, and [gqlgen](https://gqlgen.com/) generates the executor and the models from it (`make gqlgen`, configured by `api-gateway/gqlgen.yml`), while the resolvers in `api-gateway/graph/*.resolvers.go` are written by hand. It is served by a [Gin](https://gin-gonic.com/) router (the middleware for request ids, logs, security headers, CORS, CSRF and the body limit are Gin handlers), with subscriptions over WebSocket on the same endpoint (the [`graphql-ws`](https://github.com/enisdenjo/graphql-ws) protocol), fanned out through Redis pub/sub so that any replica can serve them.
 
 #### Batching (DataLoader)
 
