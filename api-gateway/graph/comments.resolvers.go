@@ -3,14 +3,14 @@ package graph
 import (
 	"context"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/loaders"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/pubsub"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/querybuild"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 )
 
 // Comments is a page of comments.

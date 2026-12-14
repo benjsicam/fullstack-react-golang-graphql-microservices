@@ -18,9 +18,9 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
 // UserKey is the metadata key that carries the id of the user making a change, for the services to check ownership.

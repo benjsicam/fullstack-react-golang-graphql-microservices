@@ -5,13 +5,13 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/grpcserver"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/query"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/service"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/store"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/grpcserver"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/query"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/service"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/store"
 )
 
 // NotAllowed is the error of a change to another user's comment.

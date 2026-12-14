@@ -7,8 +7,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 )
 
 // MaxPageSize is the most records one connection field returns. Without first or last, the microservices return 25.

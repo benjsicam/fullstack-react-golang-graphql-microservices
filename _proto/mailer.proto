@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package mailer;
 
-option go_package = "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb";
+option go_package = "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb";
 
 message SendMailInput {
   string template = 1;

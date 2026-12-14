@@ -7,8 +7,8 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/service"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/service"
 )
 
 //go:embed migrations/*.sql

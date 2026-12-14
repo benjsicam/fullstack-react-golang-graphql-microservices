@@ -7,7 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 )
 
 var posts = NewModel("public", "posts",

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/env"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
 )
 
 // Config is what the gateway reads from its environment.

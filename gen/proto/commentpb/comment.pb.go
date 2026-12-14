@@ -7,7 +7,7 @@
 package commentpb
 
 import (
-	commonspb "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	commonspb "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -421,7 +421,7 @@ const file_comment_proto_rawDesc = "" +
 	"\x06create\x12\x1b.comment.CreateCommentInput\x1a\x10.comment.Comment\"\x00\x129\n" +
 	"\x06update\x12\x1b.comment.UpdateCommentInput\x1a\x10.comment.Comment\"\x00\x12.\n" +
 	"\n" +
-	"deleteMany\x12\x0e.commons.Query\x1a\x0e.commons.Count\"\x00BWZUgithub.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpbb\x06proto3"
+	"deleteMany\x12\x0e.commons.Query\x1a\x0e.commons.Count\"\x00BMZKgithub.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpbb\x06proto3"
 
 var (
 	file_comment_proto_rawDescOnce sync.Once

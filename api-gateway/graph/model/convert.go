@@ -1,10 +1,10 @@
 package model
 
 import (
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/postpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/postpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
 )
 
 // UserFrom is the user of a users-svc message.

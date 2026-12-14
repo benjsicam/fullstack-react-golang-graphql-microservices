@@ -8,7 +8,7 @@ SHELL := /bin/bash
 # The steps of `start` must run in order, even under `make -j`.
 .NOTPARALLEL:
 
-MODULE := github.com/benjsicam/fullstack-react-golang-graphql-microservices
+MODULE := github.com/benjsicam/react-golang-graphql-microservices
 
 # The shared .proto files, and the Go packages generated from them (gen/proto/<name>pb)
 PROTOS := commons.proto user.proto post.proto comment.proto mailer.proto

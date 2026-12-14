@@ -14,7 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
 )
 
 // KeyPrefix prefixes every key the gateway keeps in Redis.

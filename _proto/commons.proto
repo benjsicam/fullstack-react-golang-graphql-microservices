@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package commons;
 
-option go_package = "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb";
+option go_package = "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb";
 
 message Id {
   string id = 1;

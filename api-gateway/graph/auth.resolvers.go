@@ -6,14 +6,14 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/auth"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/querybuild"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/reqctx"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/auth"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/reqctx"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 func clientIP(ctx context.Context) string {

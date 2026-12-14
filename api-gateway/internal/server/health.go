@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 // HealthTimeout is how long the readiness probe waits for each backend.

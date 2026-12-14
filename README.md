@@ -326,7 +326,7 @@ Everything runs in containers. The Go commands share one [Dockerfile](Dockerfile
 
 The [Deploy workflow](.github/workflows/deploy.yml) starts when CI passes on `main` (or by hand from the Actions tab, for the tip of `main`):
 
-1. It builds the six images and pushes them to GitHub Container Registry as `ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/<service>`, tagged with the full commit SHA and `latest`, with signed build provenance (`gh attestation verify oci://<image>:<sha> -R benjsicam/fullstack-react-golang-graphql-microservices`).
+1. It builds the six images and pushes them to GitHub Container Registry as `ghcr.io/benjsicam/react-golang-graphql-microservices/<service>`, tagged with the full commit SHA and `latest`, with signed build provenance (`gh attestation verify oci://<image>:<sha> -R benjsicam/react-golang-graphql-microservices`).
 2. It deploys to the `dev`, then `staging`, then `prod` [GitHub Environment](https://docs.github.com/actions/deployment/targeting-different-environments/using-environments-for-deployment): for each it [writes the secret files, pins every image to the commit and applies the Kustomize overlay](.github/workflows/deploy-environment.yml) (namespaces `dev`, `stg` and `prod`), then waits for every Deployment to roll out.
 
 One-time setup in the repository's **Settings**:

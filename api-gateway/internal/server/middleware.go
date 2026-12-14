@@ -13,7 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
 
 // CSRFHeader is the header that lets a request that is not JSON (a GET, or a form or multipart POST) through CSRF

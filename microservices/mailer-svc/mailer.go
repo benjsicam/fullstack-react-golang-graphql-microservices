@@ -8,8 +8,8 @@ import (
 
 	"github.com/wneessen/go-mail"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
 // DefaultFrom is the sender of every mail, unless MAIL_FROM says otherwise.

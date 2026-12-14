@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package user;
 
-option go_package = "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb";
+option go_package = "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb";
 
 import "commons.proto";
 

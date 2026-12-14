@@ -18,12 +18,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/vektah/gqlparser/v2/ast"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/limits"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/loaders"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/reqctx"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/limits"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/reqctx"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
 
 // KeepAlive is how often an idle subscription socket is pinged, so that proxies do not close it.

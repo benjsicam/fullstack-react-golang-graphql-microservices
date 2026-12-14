@@ -7,10 +7,10 @@ package graph
 import (
 	"log/slog"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/auth"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/mailer"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/pubsub"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/auth"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/mailer"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
 )
 
 // Resolver holds what the resolvers use.

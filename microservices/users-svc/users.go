@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/query"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/service"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/store"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/query"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/service"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/store"
 )
 
 // NewModel is the users table, as the API names its fields.
