@@ -5,6 +5,7 @@ import (
 
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/loaders"
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/pubsub"
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/querybuild"
@@ -37,10 +38,15 @@ func (r *queryResolver) CommentCount(ctx context.Context, q *string, where map[s
 	return int(count.GetCount()), nil
 }
 
-// CreateComment comments on a post, and announces the comment to commentAdded.
+// CreateComment comments on a post the user may see (NOT_FOUND for another user's draft, or no post), and announces
+// the comment to commentAdded.
 func (r *mutationResolver) CreateComment(ctx context.Context, data model.CreateCommentInput) (*model.CommentPayload, error) {
 	user, err := r.Auth.CurrentUser(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	if _, err := r.postByID(ctx, data.Post); err != nil {
 		return nil, err
 	}
 
@@ -88,8 +94,22 @@ func (r *mutationResolver) DeleteComment(ctx context.Context, id string) (*model
 	return &model.DeleteCommentPayload{Count: ptr(int(count.GetCount()))}, nil
 }
 
-// CommentAdded announces the new comments on a post.
+// CommentAdded announces the new comments on a post the viewer may see (NOT_FOUND for another user's draft).
 func (r *subscriptionResolver) CommentAdded(ctx context.Context, post string) (<-chan *model.Comment, error) {
+	found, err := r.Clients.Posts.FindUnique(ctx, &commonspb.Id{Id: post})
+	if err != nil {
+		return nil, err
+	}
+
+	user, err := r.Auth.OptionalUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if !canSee(user, model.PostFrom(found)) {
+		return nil, gqlerr.NotFound()
+	}
+
 	return pubsub.Subscribe(ctx, r.PubSub, pubsub.CommentAdded, func(comment *model.Comment) bool { return comment.Post == post })
 }
 
@@ -98,7 +118,7 @@ func (r *commentResolver) Author(ctx context.Context, obj *model.Comment) (*mode
 	return loaders.For(ctx).Users.Load(ctx, obj.Author)
 }
 
-// Post is the post the comment is on.
+// Post is the post the comment is on, if the viewer may see it (NOT_FOUND once it is unpublished, but to its author).
 func (r *commentResolver) Post(ctx context.Context, obj *model.Comment) (*model.Post, error) {
-	return loaders.For(ctx).Posts.Load(ctx, obj.Post)
+	return r.postByID(ctx, obj.Post)
 }

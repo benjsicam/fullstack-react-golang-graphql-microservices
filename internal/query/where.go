@@ -179,7 +179,16 @@ func filterCondition(args *Args, field Field, filter map[string]any, insensitive
 			condition, err = equals(args, field, value, insensitive)
 		case "not":
 			if nested, ok := value.(map[string]any); ok {
-				condition, err = filterCondition(args, field, nested, insensitive)
+				// A nested filter takes the outer mode, or its own when it sets one
+				nestedInsensitive := insensitive
+
+				if mode, set := nested["mode"]; set {
+					if nestedInsensitive, err = queryMode(field, mode); err != nil {
+						return "", err
+					}
+				}
+
+				condition, err = filterCondition(args, field, nested, nestedInsensitive)
 			} else {
 				condition, err = equals(args, field, value, insensitive)
 			}

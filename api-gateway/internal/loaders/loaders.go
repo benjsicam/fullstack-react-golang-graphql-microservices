@@ -38,6 +38,18 @@ type Loaders struct {
 	clients     *clients.Clients
 	mu          sync.Mutex
 	connections map[string]any
+
+	viewerOnce sync.Once
+	viewer     *model.User
+	viewerErr  error
+}
+
+// Viewer is the signed-in user of the operation, or nil for a visitor, found once with load however many fields ask
+// (every post and comment checks whether it may show a draft).
+func (l *Loaders) Viewer(ctx context.Context, load func(context.Context) (*model.User, error)) (*model.User, error) {
+	l.viewerOnce.Do(func() { l.viewer, l.viewerErr = load(ctx) })
+
+	return l.viewer, l.viewerErr
 }
 
 // New is a new set of loaders.

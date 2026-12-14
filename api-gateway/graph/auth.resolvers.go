@@ -3,6 +3,9 @@ package graph
 import (
 	"context"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/auth"
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
@@ -19,6 +22,19 @@ func clientIP(ctx context.Context) string {
 
 func byEmail(email model.EmailAddress) *commonspb.Query {
 	return &commonspb.Query{Where: querybuild.Encode(map[string]any{"email": string(email)})}
+}
+
+// The fields of a user with its password hash, which users-svc returns only when they are asked for.
+var userFieldsWithPassword = []string{"id", "name", "email", "password", "age", "createdAt", "updatedAt", "version"}
+
+// emailTaken turns the unique index's refusal (another request took the email after the check) into the same answer
+// as the check.
+func emailTaken(err error) error {
+	if status.Code(err) == codes.AlreadyExists {
+		return gqlerr.UserInput(gqlerr.EmailTaken)
+	}
+
+	return err
 }
 
 // Signup creates an account.
@@ -48,7 +64,7 @@ func (r *mutationResolver) Signup(ctx context.Context, data model.SignupUserInpu
 
 	created, err := r.Clients.Users.Create(ctx, input)
 	if err != nil {
-		return nil, err
+		return nil, emailTaken(err)
 	}
 
 	user := model.UserFrom(created)
@@ -68,7 +84,11 @@ func (r *mutationResolver) Login(ctx context.Context, data model.LoginUserInput)
 
 	// An unknown email gets the same answer, after the same work, as a wrong password, so that neither the message nor
 	// the response time tells whether an account exists
-	found, err := r.Clients.Users.FindFirst(ctx, byEmail(data.Email))
+	// The password hash comes only when select asks for it
+	byEmailWithPassword := byEmail(data.Email)
+	byEmailWithPassword.Select = userFieldsWithPassword
+
+	found, err := r.Clients.Users.FindFirst(ctx, byEmailWithPassword)
 	if err != nil && !gqlerr.IsNotFound(err) {
 		return nil, err
 	}
@@ -193,7 +213,7 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, data model.ResetPa
 		return false, err
 	}
 
-	userID, err := r.Auth.PasswordResets.Consume(ctx, data.Token)
+	userID, ttl, err := r.Auth.PasswordResets.Consume(ctx, data.Token)
 	if err != nil {
 		return false, err
 	}
@@ -204,17 +224,24 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, data model.ResetPa
 
 	// Every session and access token ends before the password changes: if Redis fails, the password stays as it was,
 	// rather than changing while stolen sessions carry on
-	if err := r.Auth.RevokeSessions(ctx, userID); err != nil {
-		return false, err
+	err = r.Auth.RevokeSessions(ctx, userID)
+
+	var updated *userpb.User
+	if err == nil {
+		updated, err = r.Clients.Users.Update(ctx, &userpb.UpdateUserInput{Id: userID, Data: &userpb.User{Password: &hash}})
 	}
 
-	updated, err := r.Clients.Users.Update(ctx, &userpb.UpdateUserInput{Id: userID, Data: &userpb.User{Password: &hash}})
 	// The account was deleted since the link was sent
 	if gqlerr.IsNotFound(err) {
 		return false, gqlerr.UserInput(gqlerr.InvalidResetLink)
 	}
 
 	if err != nil {
+		// The password did not change: the link works again, for the time it had left
+		if restoreErr := r.Auth.PasswordResets.Restore(context.WithoutCancel(ctx), data.Token, ttl); restoreErr != nil {
+			r.Logger.WarnContext(ctx, "Password reset link not restored", logging.Err(restoreErr))
+		}
+
 		return false, err
 	}
 

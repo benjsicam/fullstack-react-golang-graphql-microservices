@@ -110,16 +110,13 @@ func (s *Store) FindUnique(ctx context.Context, id string) (Row, error) {
 	})
 }
 
-// FindFirst is the first record that matches where, with the fields of fieldNames (all when empty), from the
-// database, or nil.
+// FindFirst is the first record that matches where, with the fields of fieldNames (all but the omitted ones when
+// empty), from the database, never the cache, or nil.
 func (s *Store) FindFirst(ctx context.Context, where map[string]any, fieldNames []string) (Row, error) {
-	// Every field, the omitted ones included: findFirst reads the database, never the cache
-	fields := s.model.Fields
-	if len(fieldNames) > 0 {
-		var err error
-		if fields, err = s.fields(fieldNames, false); err != nil {
-			return nil, err
-		}
+	// The omitted fields (a password hash) only when select names them
+	fields, err := s.fields(fieldNames, false)
+	if err != nil {
+		return nil, err
 	}
 
 	args := &query.Args{}
@@ -167,7 +164,8 @@ func (s *Store) Create(ctx context.Context, data map[string]any) (Row, error) {
 		}
 	}
 
-	fields := s.allFields()
+	// What was written, but for the omitted fields: a password hash never goes back to the caller
+	fields := s.defaultFields()
 	sql := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) RETURNING %s", s.model.QualifiedTable(), strings.Join(columns, ", "), strings.Join(values, ", "), s.model.Columns(fields))
 
 	rows, err := s.query(ctx, fields, sql, args.Values...)
@@ -203,7 +201,7 @@ func (s *Store) Update(ctx context.Context, id string, data map[string]any) (Row
 		}
 	}
 
-	fields := s.allFields()
+	fields := s.defaultFields()
 	sql := fmt.Sprintf("UPDATE %s SET %s WHERE id = %s RETURNING %s", s.model.QualifiedTable(), strings.Join(assignments, ", "), args.Add(id), s.model.Columns(fields))
 
 	return entitycache.Write(ctx, s.cache, s.entity, []string{id}, func(ctx context.Context) (Row, error) {
@@ -298,8 +296,15 @@ func (s *Store) loadByIDs(ctx context.Context, ids []string) ([]Row, error) {
 // stable and the cursor (the record id) unique. One extra record is read to tell whether another page exists in the
 // direction of travel.
 func (s *Store) paginate(ctx context.Context, args query.FindMany) (Connection, error) {
+	// A negative take is a backward page with no cursor: the last records, as Prisma's
 	take := args.Take
-	if take <= 0 {
+	fromEnd := take < 0 && args.After == "" && args.Before == ""
+
+	if take < 0 {
+		take = -take
+	}
+
+	if take == 0 {
 		take = query.DefaultPageSize
 	}
 
@@ -331,7 +336,7 @@ func (s *Store) paginate(ctx context.Context, args query.FindMany) (Connection, 
 		return Connection{}, err
 	}
 
-	backward := args.After == "" && args.Before != ""
+	backward := fromEnd || (args.After == "" && args.Before != "")
 	cursor := args.After
 	if backward {
 		cursor = args.Before
@@ -395,7 +400,7 @@ func (s *Store) paginate(ctx context.Context, args query.FindMany) (Connection, 
 	switch {
 	case backward:
 		slices.Reverse(records)
-		info.HasNextPage = true
+		info.HasNextPage = !fromEnd
 		info.HasPreviousPage = more
 	case args.After != "":
 		info.HasPreviousPage = true
@@ -513,10 +518,6 @@ func (s *Store) defaultFields() []query.Field {
 	}
 
 	return fields
-}
-
-func (s *Store) allFields() []query.Field {
-	return s.model.Fields
 }
 
 func (s *Store) query(ctx context.Context, fields []query.Field, sql string, args ...any) ([]Row, error) {

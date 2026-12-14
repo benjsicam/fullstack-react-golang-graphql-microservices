@@ -95,7 +95,12 @@ const PasswordResetTTL = 30 * time.Minute
 
 // Uses up a token: deletes the account's reset key if it holds the token's hash, and says whether it did.
 var consumeScript = redis.NewScript(`
-if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  local ttl = redis.call('PTTL', KEYS[1])
+  redis.call('DEL', KEYS[1])
+  if ttl < 1 then ttl = 1 end
+  return ttl
+end
 return 0
 `)
 
@@ -135,21 +140,33 @@ func (p *PasswordResets) Create(ctx context.Context, userID string) (string, err
 	return link.String(), nil
 }
 
-// Consume uses up a token: it returns its account, or "" if the token is unknown, expired, replaced or already used.
-func (p *PasswordResets) Consume(ctx context.Context, token string) (string, error) {
+// Consume uses up a token: it returns its account and how long the token had left, or "" if the token is unknown,
+// expired, replaced or already used. Atomic, so that two requests cannot both use one token.
+func (p *PasswordResets) Consume(ctx context.Context, token string) (string, time.Duration, error) {
 	separator := strings.LastIndex(token, ".")
 	if separator <= 0 {
-		return "", nil
+		return "", 0, nil
 	}
 
 	userID := token[:separator]
 
-	deleted, err := consumeScript.Run(ctx, p.redis, []string{passwordResetPrefix + userID}, hashToken(token)).Int()
-	if err != nil || deleted != 1 {
-		return "", err
+	ttl, err := consumeScript.Run(ctx, p.redis, []string{passwordResetPrefix + userID}, hashToken(token)).Int64()
+	if err != nil || ttl <= 0 {
+		return "", 0, err
 	}
 
-	return userID, nil
+	return userID, time.Duration(ttl) * time.Millisecond, nil
+}
+
+// Restore gives back a token that Consume used up, for what it had left, when the reset it was for failed: the user
+// can try again with the same link. A newer link requested meanwhile wins.
+func (p *PasswordResets) Restore(ctx context.Context, token string, ttl time.Duration) error {
+	separator := strings.LastIndex(token, ".")
+	if separator <= 0 {
+		return nil
+	}
+
+	return p.redis.SetNX(ctx, passwordResetPrefix+token[:separator], hashToken(token), ttl).Err()
 }
 
 // Revoke revokes the account's reset link, if it has one: after its password or email changes, an older link must

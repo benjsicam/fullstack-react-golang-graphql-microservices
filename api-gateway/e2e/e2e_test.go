@@ -234,6 +234,31 @@ func TestAuthAndProfile(t *testing.T) {
 		t.Fatal("signed up twice with one email")
 	}
 
+	// Signups at the same time with one email: one account, and the others told the email is taken
+	raceEmail := fmt.Sprintf("race-%d@example.com", time.Now().UnixNano())
+	results := make(chan *response, 4)
+
+	for range 4 {
+		go func() {
+			results <- newClient(t).gql(signup, map[string]any{"data": map[string]any{"name": "Race", "email": raceEmail, "password": "correct horse battery"}})
+		}()
+	}
+
+	created := 0
+	for range 4 {
+		res := <-results
+		switch {
+		case len(res.Errors) == 0:
+			created++
+		case res.Errors[0].Message != "Email taken":
+			t.Fatalf("concurrent signup: %+v", res.Errors)
+		}
+	}
+
+	if created != 1 {
+		t.Fatalf("%d accounts for one email", created)
+	}
+
 	c.ok(`mutation { logout }`, nil)
 
 	if res := c.gql(`{ me { id } }`, nil); code(res) != "UNAUTHENTICATED" {
@@ -343,6 +368,56 @@ func TestPostsAndComments(t *testing.T) {
 	next := author.ok(`query($after: String) { myPosts(first: 2, after: $after, orderBy: [{ title: asc }]) { pageInfo { hasNextPage hasPreviousPage } edges { node { title } } } }`, map[string]any{"after": path(first, "myPosts", "pageInfo", "endCursor")})
 	if path(next, "myPosts", "edges", 0, "node", "title") != "Draft 2" || path(next, "myPosts", "pageInfo", "hasNextPage") != false {
 		t.Fatalf("next page: %v", next)
+	}
+
+	// Drafts are private: only their author sees them, however they are asked for
+	draftID := path(author.ok(`mutation { createPost(data: { title: "Secret draft", body: "b", published: false }) { post { id } } }`, nil), "createPost", "post", "id").(string)
+	visitor := newClient(t)
+	drafts := `query($id: ID!, $author: ID!) {
+		posts(where: { published: { equals: false } }) { edges { node { id } } }
+		postCount(where: { published: { equals: false }, author: { equals: $author } })
+		user(id: $author) { posts { edges { node { id } } } }
+		post(id: $id) { id }
+	}`
+
+	for name, c := range map[string]*client{"visitor": visitor, "reader": reader} {
+		res := c.gql(`{ posts(where: { published: { equals: false } }) { edges { node { id } } } postCount(where: { published: { equals: false } }) }`, nil)
+		if len(res.Errors) > 0 || len(path(res.Data, "posts", "edges").([]any)) != 0 || path(res.Data, "postCount") != float64(0) {
+			t.Fatalf("%s sees drafts: %+v %v", name, res.Errors, res.Data)
+		}
+
+		if res := c.gql(`query($id: ID!) { post(id: $id) { id } }`, map[string]any{"id": draftID}); code(res) != "NOT_FOUND" {
+			t.Fatalf("%s fetched a draft: %+v", name, res.Errors)
+		}
+	}
+
+	if res := reader.gql(`query($id: ID!) { user(id: $id) { posts { edges { node { id published } } } } }`, map[string]any{"id": authorID}); len(res.Errors) > 0 {
+		t.Fatalf("user posts: %+v", res.Errors)
+	} else {
+		for _, edge := range path(res.Data, "user", "posts", "edges").([]any) {
+			if path(edge, "node", "published") != true {
+				t.Fatalf("a reader sees the author's drafts: %v", res.Data)
+			}
+		}
+	}
+
+	if res := reader.gql(`mutation($post: ID!) { createComment(data: { post: $post, text: "Found it" }) { comment { id } } }`, map[string]any{"post": draftID}); code(res) != "NOT_FOUND" {
+		t.Fatalf("commented on a draft: %+v", res.Errors)
+	}
+
+	mine := author.ok(drafts, map[string]any{"id": draftID, "author": authorID})
+	if path(mine, "post", "id") != draftID || path(mine, "postCount").(float64) < 1 || len(path(mine, "posts", "edges").([]any)) < 1 {
+		t.Fatalf("the author does not see their drafts: %v", mine)
+	}
+
+	// Paging goes one way at a time; last alone is the end of the list
+	if res := author.gql(`{ myPosts(first: 2, before: "x") { edges { cursor } } }`, nil); code(res) != "BAD_USER_INPUT" {
+		t.Fatalf("first with before: %+v", res.Errors)
+	}
+
+	last := author.ok(`{ myPosts(last: 2, orderBy: [{ title: asc }]) { pageInfo { hasNextPage hasPreviousPage } edges { node { title } } } }`, nil)
+	if path(last, "myPosts", "edges", 1, "node", "title") != "Secret draft" || path(last, "myPosts", "pageInfo", "hasNextPage") != false || path(last, "myPosts", "pageInfo", "hasPreviousPage") != true {
+		t.Fatalf("last page: %v", last)
 	}
 
 	search := reader.ok(`{ postCount(q: "hello go") }`, nil)

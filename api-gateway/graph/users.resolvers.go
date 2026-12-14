@@ -153,7 +153,7 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 
 	updated, err := r.Clients.Users.Update(ctx, &userpb.UpdateUserInput{Id: user.ID, Data: &userpb.User{Email: ptr(string(data.Email))}})
 	if err != nil {
-		return nil, err
+		return nil, emailTaken(err)
 	}
 
 	result := model.UserFrom(updated)
@@ -259,9 +259,14 @@ func (r *mutationResolver) revokeOtherSessions(ctx context.Context, user *model.
 	return r.Auth.PasswordResets.Revoke(ctx, user.ID)
 }
 
-// Posts are the user's posts.
+// Posts are the user's posts that the viewer may see: their drafts only to themselves.
 func (r *userResolver) Posts(ctx context.Context, obj *model.User, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.PostsConnection, error) {
-	query, err := querybuild.FindMany([]map[string]any{querybuild.Search("title", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
+	visible, err := r.visiblePosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	query, err := querybuild.FindMany([]map[string]any{visible, querybuild.Search("title", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
 	if err != nil {
 		return nil, err
 	}

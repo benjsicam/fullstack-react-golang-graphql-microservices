@@ -9,7 +9,9 @@ services:
     networks:
       - "posts-svc"
     ports:
-      - "50051:50051"
+      # This machine only: the services trust their callers (the gateway checks who the user is), so their gRPC
+      # port must never be reachable from other machines
+      - "127.0.0.1:50051:50051"
     depends_on:
       pgbouncer:
         condition: service_healthy

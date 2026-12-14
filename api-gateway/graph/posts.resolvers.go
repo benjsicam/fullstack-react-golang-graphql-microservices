@@ -12,9 +12,14 @@ import (
 	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/postpb"
 )
 
-// Posts is a page of posts.
+// Posts is a page of the posts the viewer may see: published ones, and their own drafts.
 func (r *queryResolver) Posts(ctx context.Context, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.PostsConnection, error) {
-	query, err := querybuild.FindMany([]map[string]any{querybuild.Search("title", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
+	visible, err := r.visiblePosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	query, err := querybuild.FindMany([]map[string]any{visible, querybuild.Search("title", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
 	if err != nil {
 		return nil, err
 	}
@@ -27,19 +32,24 @@ func (r *queryResolver) Posts(ctx context.Context, after *string, before *string
 	return model.PostsConnectionFrom(page), nil
 }
 
-// Post is a post.
+// Post is a post, if the viewer may see it: another user's draft is NOT_FOUND.
 func (r *queryResolver) Post(ctx context.Context, id string) (*model.Post, error) {
 	post, err := r.Clients.Posts.FindUnique(ctx, &commonspb.Id{Id: id})
 	if err != nil {
 		return nil, err
 	}
 
-	return model.PostFrom(post), nil
+	return r.visiblePost(ctx, model.PostFrom(post), nil)
 }
 
-// PostCount is how many posts match.
+// PostCount is how many of the posts the viewer may see match.
 func (r *queryResolver) PostCount(ctx context.Context, q *string, where map[string]any) (int, error) {
-	count, err := r.Clients.Posts.Count(ctx, &commonspb.Query{Where: querybuild.Where(querybuild.Search("title", q), where)})
+	visible, err := r.visiblePosts(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	count, err := r.Clients.Posts.Count(ctx, &commonspb.Query{Where: querybuild.Where(visible, querybuild.Search("title", q), where)})
 	if err != nil {
 		return 0, err
 	}

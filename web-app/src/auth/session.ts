@@ -86,9 +86,13 @@ export const useLogout = () => {
   return useMutation({
     mutationFn: () => request(LOGOUT),
     onSuccess: async () => {
-      // Committed at once (flushSync): the session must not end while the private page is still on screen
-      await navigate(ROUTES.HOME, { flushSync: true })
-      endSession(queryClient)
+      try {
+        // Committed at once (flushSync): the session must not end while the private page is still on screen
+        await navigate(ROUTES.HOME, { flushSync: true })
+      } finally {
+        // The gateway has revoked the session: the app forgets it even if leaving the page failed
+        endSession(queryClient)
+      }
     }
   })
 }

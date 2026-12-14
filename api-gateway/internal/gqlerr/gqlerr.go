@@ -38,6 +38,7 @@ const (
 	EmailTaken           = "Email taken"
 	InvalidResetLink     = "This password reset link is invalid or has expired."
 	LoginFailed          = "Unable to login"
+	MixedPaging          = "Page forward with first and after, or backward with last and before."
 	PasswordTooShort     = "Password must be at least 8 characters."
 	PasswordTooLong      = "Password must be at most 72 bytes."
 	RecordNotFound       = "Record not found."
@@ -101,6 +102,13 @@ func RateLimited(retryAfter int) error {
 		HTTPStatus: http.StatusTooManyRequests,
 		Headers:    map[string]string{"Retry-After": strconv.Itoa(retryAfter)},
 	}
+}
+
+// IsNotAuthenticated tells whether err is UNAUTHENTICATED: no valid access token.
+func IsNotAuthenticated(err error) bool {
+	var exposed *Exposed
+
+	return errors.As(err, &exposed) && exposed.Code == Unauthenticated
 }
 
 // IsNotFound is whether an error is a microservice's answer that the record does not exist.

@@ -92,6 +92,21 @@ func (a *Auth) CurrentUser(ctx context.Context) (*model.User, error) {
 	return a.validUser(ctx, claims)
 }
 
+// OptionalUser is the user of the request's access token, or nil for a visitor (no valid token). Other failures,
+// such as Redis or users-svc being down, are errors: a signed-in user is never taken for a visitor silently.
+func (a *Auth) OptionalUser(ctx context.Context) (*model.User, error) {
+	if reqctx.Get(ctx).Cookie(AccessTokenCookie) == "" {
+		return nil, nil
+	}
+
+	user, err := a.CurrentUser(ctx)
+	if gqlerr.IsNotAuthenticated(err) {
+		return nil, nil
+	}
+
+	return user, err
+}
+
 // CurrentSession is the session of the request's refresh token, or UNAUTHENTICATED. A token without a session, of a
 // revoked version, or of an account that no longer exists, is refused like an invalid one. Whether the token is still
 // its session's current one is checked when it is used.

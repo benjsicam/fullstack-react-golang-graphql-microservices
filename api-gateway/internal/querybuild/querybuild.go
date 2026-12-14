@@ -81,6 +81,14 @@ func FindMany(where []map[string]any, orderBy []map[string]any, page Connection)
 		}
 	}
 
+	// Pages go one way: forward (first, after) or backward (last, before). A mix would have one of its arguments
+	// ignored, so it is refused rather than answered with a page the client did not ask for.
+	given := func(cursor *string) bool { return cursor != nil && *cursor != "" }
+	if (page.First != nil && page.Last != nil) || (given(page.After) && given(page.Before)) ||
+		(page.First != nil && given(page.Before)) || (page.Last != nil && given(page.After)) {
+		return nil, gqlerr.UserInput(gqlerr.MixedPaging)
+	}
+
 	query := &commonspb.Query{Where: Where(where...), OrderBy: OrderBy(orderBy)}
 
 	switch {
@@ -90,6 +98,9 @@ func FindMany(where []map[string]any, orderBy []map[string]any, page Connection)
 	case page.Before != nil && *page.Before != "":
 		query.Before = *page.Before
 		query.Take = size(page.Last)
+	case page.Last != nil:
+		// The last records: a negative take pages backward from the end
+		query.Take = -size(page.Last)
 	default:
 		query.Take = size(page.First)
 	}
