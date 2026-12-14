@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -107,5 +108,36 @@ func TestServiceVersion(t *testing.T) {
 	Version = "1.2.3"
 	if got := ServiceVersion(); got != "1.2.3" {
 		t.Fatalf("ServiceVersion() = %q", got)
+	}
+}
+
+// The sampler is OTEL_TRACES_SAMPLER's: the SDK reads it when Setup passes none.
+func TestSetupSamplerFromEnvironment(t *testing.T) {
+	t.Setenv("OTEL_TRACES_EXPORTER", "otlp")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+
+	previous := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+	for sampler, sampled := range map[string]bool{"always_off": false, "always_on": true, "traceidratio": false} {
+		t.Setenv("OTEL_TRACES_SAMPLER", sampler)
+		t.Setenv("OTEL_TRACES_SAMPLER_ARG", "0")
+
+		shutdown, err := Setup(context.Background(), "test-svc", slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, span := otel.Tracer("test").Start(context.Background(), "root")
+		if span.SpanContext().IsSampled() != sampled {
+			t.Errorf("%s: sampled %v, want %v", sampler, span.SpanContext().IsSampled(), sampled)
+		}
+
+		span.End()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_ = shutdown(ctx)
+		cancel()
 	}
 }

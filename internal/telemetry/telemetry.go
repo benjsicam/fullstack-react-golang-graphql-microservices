@@ -101,14 +101,14 @@ func Setup(ctx context.Context, service string, logger *slog.Logger) (Shutdown, 
 const ShutdownTimeout = 5 * time.Second
 
 // Start sets up tracing (see Setup), logging rather than returning an error, and returns the function to call before
-// the process exits, which flushes the last spans.
+// the process exits, which flushes the last spans. logging.Fatal calls it too.
 func Start(ctx context.Context, service string, logger *slog.Logger) (stop func()) {
 	shutdown, err := Setup(ctx, service, logger)
 	if err != nil {
 		logger.Error("Tracing disabled", logging.Err(err))
 	}
 
-	return func() {
+	stop = func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
 		defer cancel()
 
@@ -116,6 +116,11 @@ func Start(ctx context.Context, service string, logger *slog.Logger) (stop func(
 			logger.Warn("Spans not flushed", logging.Err(err))
 		}
 	}
+
+	// A failure to start exits without running deferred calls: flush the spans of the failed startup first
+	logging.BeforeFatalExit(stop)
+
+	return stop
 }
 
 // Enabled is whether spans are exported: unless OTEL_SDK_DISABLED is true, when OTEL_TRACES_EXPORTER is otlp, or is

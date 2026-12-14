@@ -156,8 +156,23 @@ func TestErrors(t *testing.T) {
 		t.Fatalf("the operation of a response with errors is an error: %v", spans)
 	}
 
-	if field := spans["Mutation.fail"]; field == nil || field.Status().Code != codes.Error || len(field.Events()) == 0 {
-		t.Fatalf("the failed field is an error, with the error recorded: %v", spans)
+	if field := spans["Mutation.fail"]; field == nil || field.Status().Code != codes.Error {
+		t.Fatalf("the failed field is an error: %v", spans)
+	}
+
+	// Error messages can quote variables: no span records one
+	for _, span := range spans {
+		if strings.Contains(span.Status().Description, "backend unavailable") {
+			t.Errorf("%s: message in the status", span.Name())
+		}
+
+		for _, event := range span.Events() {
+			for _, attribute := range event.Attributes {
+				if strings.Contains(attribute.Value.Emit(), "backend unavailable") {
+					t.Errorf("%s: message in an event", span.Name())
+				}
+			}
+		}
 	}
 }
 

@@ -172,7 +172,9 @@ func Subscribe[T any](ctx context.Context, p *PubSub, topic string, keep func(*T
 func receive[T any](ctx context.Context, logger *slog.Logger, topic string, data []byte, keep func(*T) bool) (*T, bool) {
 	event := new(T)
 
-	publisher, err := decode(context.WithoutCancel(ctx), data, event)
+	// Decoded into a fresh context, so that the span's parent is the publisher's span, or none when the event does
+	// not name one: never the subscription's
+	publisher, err := decode(context.Background(), data, event)
 
 	options := []trace.SpanStartOption{
 		trace.WithSpanKind(trace.SpanKindConsumer),
@@ -181,11 +183,6 @@ func receive[T any](ctx context.Context, logger *slog.Logger, topic string, data
 
 	if subscription := trace.SpanContextFromContext(ctx); subscription.IsValid() {
 		options = append(options, trace.WithLinks(trace.Link{SpanContext: subscription}))
-	}
-
-	// The span's parent is the publisher's span, or none when the event did not say
-	if !trace.SpanContextFromContext(publisher).IsRemote() {
-		publisher = trace.ContextWithSpanContext(publisher, trace.SpanContext{})
 	}
 
 	_, span := telemetry.Tracer().Start(publisher, "process "+topic, options...)

@@ -139,3 +139,22 @@ func TestReceive(t *testing.T) {
 		t.Errorf("parent of an event without trace: %v", undecoded.Parent())
 	}
 }
+
+// An event without a trace context is never put under the subscriber's trace, even one it only continues.
+func TestReceiveWithoutTraceUnderARemoteSubscription(t *testing.T) {
+	recorder, _ := tracing(t)
+
+	remote := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{1}, SpanID: trace.SpanID{1}, TraceFlags: trace.FlagsSampled, Remote: true,
+	})
+	ctx := trace.ContextWithRemoteSpanContext(context.Background(), remote)
+
+	if _, ok := receive[event](ctx, slog.New(slog.DiscardHandler), PostAdded, []byte(`{"id":"1"}`), nil); !ok {
+		t.Fatal("not delivered")
+	}
+
+	spans := recorder.Ended()
+	if len(spans) != 1 || spans[0].Parent().IsValid() || spans[0].SpanContext().TraceID() == remote.TraceID() {
+		t.Fatalf("the span is under the subscriber's trace: %v", spans[0].Parent())
+	}
+}

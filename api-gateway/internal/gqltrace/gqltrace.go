@@ -6,7 +6,8 @@
 // A query or mutation is traced around its execution. A subscription is traced when it starts, and the events it then
 // delivers are resolved in that span's trace, so that each event's calls to the microservices show up there.
 //
-// The document of an operation, and its variables, are never recorded: they can hold personal data and secrets.
+// The document of an operation, its variables and its error messages are never recorded: they can hold personal data
+// and secrets.
 package gqltrace
 
 import (
@@ -87,14 +88,18 @@ func (e Extension) InterceptResponse(ctx context.Context, next graphql.ResponseH
 
 	response := next(ctx)
 
+	// Errors are recorded by their path and code, never their message: a validation error can quote the value of a
+	// variable
 	if response != nil && len(response.Errors) > 0 {
 		span.SetAttributes(semconv.ErrorTypeKey.String("graphql"))
-		span.SetStatus(codes.Error, response.Errors[0].Message)
+		span.SetStatus(codes.Error, fmt.Sprintf("%d GraphQL errors", len(response.Errors)))
 
 		for _, err := range response.Errors {
+			code, _ := err.Extensions["code"].(string)
+
 			span.AddEvent("graphql.error", trace.WithAttributes(
-				attribute.String("message", err.Message),
-				attribute.String("path", err.Path.String()),
+				attribute.String("graphql.error.code", code),
+				attribute.String("graphql.error.path", err.Path.String()),
 			))
 		}
 	}
@@ -122,10 +127,12 @@ func (e Extension) InterceptField(ctx context.Context, next graphql.Resolver) (a
 	)
 	defer span.End()
 
+	// The error is recorded by its type only, like the operation's: its message can quote the input. The gateway
+	// logs it in full, with the trace id
 	result, err := next(ctx)
 	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(semconv.ErrorTypeKey.String(strings.TrimPrefix(fmt.Sprintf("%T", err), "*")))
+		span.SetStatus(codes.Error, "resolver failed")
 	}
 
 	return result, err

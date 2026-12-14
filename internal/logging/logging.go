@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -99,11 +101,34 @@ func Err(err error) slog.Attr {
 	return slog.Group("err", "message", err.Error(), "type", typeName(err))
 }
 
-// Fatal logs an error the process cannot recover from and exits with 1, so that the orchestrator restarts the service
-// and the reason is in its logs.
+// Fatal logs an error the process cannot recover from, runs the functions registered with BeforeFatalExit, and exits
+// with 1, so that the orchestrator restarts the service and the reason is in its logs.
 func Fatal(logger *slog.Logger, message string, err error) {
 	logger.Log(context.Background(), LevelFatal, message, Err(err))
+
+	fatalMu.Lock()
+	hooks := slices.Clone(beforeFatalExit)
+	fatalMu.Unlock()
+
+	for _, hook := range hooks {
+		hook()
+	}
+
 	os.Exit(1)
+}
+
+var (
+	fatalMu         sync.Mutex
+	beforeFatalExit []func()
+)
+
+// BeforeFatalExit registers a function for Fatal to run before the process exits, which skips deferred calls: to
+// flush what is buffered, such as the spans of the failed startup.
+func BeforeFatalExit(hook func()) {
+	fatalMu.Lock()
+	defer fatalMu.Unlock()
+
+	beforeFatalExit = append(beforeFatalExit, hook)
 }
 
 func typeName(err error) string {
