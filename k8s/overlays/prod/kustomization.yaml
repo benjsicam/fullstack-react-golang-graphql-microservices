@@ -1,0 +1,83 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: prod
+
+labels:
+  - pairs:
+      app.kubernetes.io/instance: prod
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Images are built and pushed to GitHub Container Registry by .github/workflows/deploy.yml,
+# tagged with the full commit SHA and "latest". The workflow pins every image to the
+# commit it deploys, for example:
+#   kustomize edit set image api-gateway=ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway:<sha>
+images:
+  - name: api-gateway
+    newName: ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway
+    newTag: latest
+  - name: users-svc
+    newName: ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/users-svc
+    newTag: latest
+  - name: posts-svc
+    newName: ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/posts-svc
+    newTag: latest
+  - name: comments-svc
+    newName: ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/comments-svc
+    newTag: latest
+  - name: mailer-svc
+    newName: ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/mailer-svc
+    newTag: latest
+  - name: web-app
+    newName: ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/web-app
+    newTag: latest
+
+# The Deploy workflow writes secrets/*.env from the GitHub Environment's DATABASE_ENV,
+# CACHE_ENV, ENTITY_CACHE_ENV, JWT_ENV and SMTP_ENV secrets. To apply by hand, copy
+# each secrets/*.env.example to secrets/*.env and fill it in (the .env files are
+# git-ignored). The generated names carry a content hash, so changing a secret rolls
+# the pods that use it. For production, prefer an operator such as External Secrets
+# that syncs from a vault, and drop this block.
+# Password reset links lead to the web app's page on this environment's host
+# (see route-patch.yaml).
+configMapGenerator:
+  - name: api-gateway
+    behavior: merge
+    literals:
+      - PASSWORD_RESET_URL=https://app.example.com/reset-password
+
+secretGenerator:
+  - name: database
+    envs:
+      - secrets/database.env
+  - name: cache
+    envs:
+      - secrets/cache.env
+  - name: entity-cache
+    envs:
+      - secrets/entity-cache.env
+  - name: jwt
+    envs:
+      - secrets/jwt.env
+  - name: smtp
+    envs:
+      - secrets/smtp.env
+
+patches:
+  - path: hpa-patch.yaml
+  - path: route-patch.yaml
+  # PgBouncer replicas are fixed, not autoscaled: each pod opens up to
+  # MAX_DB_CONNECTIONS (base/pgbouncer/config.env) server connections, so keep
+  # replicas x MAX_DB_CONNECTIONS below Postgres' max_connections.
+  - target:
+      kind: Deployment
+      name: pgbouncer
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3

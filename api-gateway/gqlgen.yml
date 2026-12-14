@@ -1,0 +1,74 @@
+# Schema first: the schema in schema.graphql is the contract with the web app, whose GraphQL Code Generator types its
+# operations against the same file. `make generate` writes graph/generated.go and graph/model from it; the
+# resolvers are written by hand in graph/.
+schema:
+  - schema.graphql
+
+exec:
+  package: graph
+  layout: single-file
+  filename: graph/generated.go
+
+model:
+  filename: graph/model/models_gen.go
+  package: model
+
+omit_gqlgen_file_notice: true
+omit_root_models: true
+call_argument_directives_with_null: true
+
+models:
+  ID:
+    model:
+      - github.com/99designs/gqlgen/graphql.ID
+  Int:
+    model:
+      - github.com/99designs/gqlgen/graphql.Int
+  DateTime:
+    model:
+      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.DateTime
+  EmailAddress:
+    model:
+      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.EmailAddress
+  UnsignedInt:
+    model:
+      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.UnsignedInt
+  User:
+    model:
+      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.User
+    fields:
+      posts:
+        resolver: true
+      comments:
+        resolver: true
+  Post:
+    model:
+      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.Post
+    fields:
+      author:
+        resolver: true
+      comments:
+        resolver: true
+  Comment:
+    model:
+      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.Comment
+    fields:
+      author:
+        resolver: true
+      post:
+        resolver: true
+  # Filters and sorting mirror Prisma Client's where and orderBy inputs, and go to the microservices as they are
+  UserWhereInput: &input-map
+    model:
+      - map[string]interface{}
+  PostWhereInput: *input-map
+  CommentWhereInput: *input-map
+  UserOrderByInput: *input-map
+  PostOrderByInput: *input-map
+  CommentOrderByInput: *input-map
+  StringFilter: *input-map
+  NestedStringFilter: *input-map
+  UuidFilter: *input-map
+  IntFilter: *input-map
+  BoolFilter: *input-map
+  DateTimeFilter: *input-map

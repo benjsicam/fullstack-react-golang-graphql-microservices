@@ -1,0 +1,105 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+)
+
+type sent struct{ to, subject, html string }
+
+type fakeSender struct {
+	mails []sent
+	err   error
+}
+
+func (f *fakeSender) Send(_ context.Context, to, subject, html string) error {
+	f.mails = append(f.mails, sent{to, subject, html})
+
+	return f.err
+}
+
+func newServer(t *testing.T) (*Server, *fakeSender) {
+	t.Helper()
+
+	renderer, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sender := &fakeSender{}
+
+	return NewServer(renderer, sender), sender
+}
+
+func TestEveryTemplateRenders(t *testing.T) {
+	server, sender := newServer(t)
+
+	data := map[string]string{
+		"welcome":                `{"name":"Jane"}`,
+		"password-changed":       `{"name":"Jane"}`,
+		"password-reset":         `{"name":"Jane","resetUrl":"https://app.example.com/reset?token=x","expiresInMinutes":30}`,
+		"email-changed":          `{"name":"Jane"}`,
+		"email-changed-previous": `{"name":"Jane"}`,
+		"profile-updated":        `{"name":"Jane","changes":["name","age"]}`,
+		"new-comment":            `{"postAuthor":"Jane","commentAuthor":"John","comment":"<b>Nice</b>","post":"Hello"}`,
+	}
+
+	for name := range Templates {
+		if _, err := server.Send(context.Background(), &mailerpb.SendMailInput{Template: name, To: "jane@example.com", Data: []byte(data[name])}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	if len(sender.mails) != len(Templates) {
+		t.Fatalf("sent %d mails", len(sender.mails))
+	}
+
+	for _, mail := range sender.mails {
+		if strings.Contains(mail.html, "<b>Nice</b>") {
+			t.Errorf("%s: data not escaped", mail.subject)
+		}
+
+		if strings.Contains(mail.html, "{{") || !strings.Contains(mail.html, "</html>") {
+			t.Errorf("%s: not rendered", mail.subject)
+		}
+	}
+}
+
+func TestSendRefusesBadInput(t *testing.T) {
+	server, sender := newServer(t)
+
+	for _, input := range []*mailerpb.SendMailInput{
+		{Template: "unknown", To: "jane@example.com", Data: []byte(`{}`)},
+		{Template: "welcome", To: "jane@example.com, john@example.com", Data: []byte(`{"name":"Jane"}`)},
+		{Template: "welcome", To: "jane@example.com", Data: []byte(`not json`)},
+		{Template: "welcome", To: "jane@example.com", Data: []byte(`[1]`)},
+		{Template: "welcome", To: "jane@example.com", Data: []byte(`{"name":3}`)},
+		{Template: "password-reset", To: "jane@example.com", Data: []byte(`{"name":"Jane","resetUrl":"javascript:alert(1)","expiresInMinutes":30}`)},
+	} {
+		if _, err := server.Send(context.Background(), input); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s %s %s: %v", input.Template, input.To, input.Data, err)
+		}
+	}
+
+	if len(sender.mails) != 0 {
+		t.Fatalf("sent %d mails", len(sender.mails))
+	}
+}
+
+// The SMTP sender reports a failed delivery as UNAVAILABLE, which the gateway logs without retrying.
+func TestSendFailureIsUnavailable(t *testing.T) {
+	server, sender := newServer(t)
+	sender.err = rpcerr.Unavailable(errors.New("connection refused"))
+
+	if _, err := server.Send(context.Background(), &mailerpb.SendMailInput{Template: "welcome", To: "jane@example.com", Data: []byte(`{"name":"Jane"}`)}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("%v", err)
+	}
+}

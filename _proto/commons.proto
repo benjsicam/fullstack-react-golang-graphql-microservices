@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package commons;
+
+option go_package = "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb";
+
+message Id {
+  string id = 1;
+}
+
+// Prisma query arguments.
+message Query {
+  // Fields to return, as in Prisma's `select`. All fields when empty.
+  repeated string select = 1;
+  // A JSON-encoded Prisma where input, e.g. {"name":{"contains":"jane","mode":"insensitive"}}.
+  string where = 2;
+  // A JSON-encoded Prisma orderBy input, e.g. [{"createdAt":"desc"}].
+  string orderBy = 3;
+  // The page size for findMany. 25 when zero.
+  int32 take = 4;
+  // Cursors from PageInfo, to page backward from `before` or forward from `after`.
+  string before = 5;
+  string after = 6;
+}
+
+// A findMany per value, for DataLoader batches: `query` with its where ANDed with `field` equal to the value, so
+// that one call loads a page of related records for each of many parents (such as the posts of many authors).
+message BatchQuery {
+  Query query = 1;
+  // The field that relates a record to its parent, e.g. "author".
+  string field = 2;
+  // At most 100 values. The results come in the same order.
+  repeated string values = 3;
+}
+
+message PageInfo {
+  string startCursor = 1;
+  string endCursor = 2;
+  bool hasNextPage = 3;
+  bool hasPreviousPage = 4;
+}
+
+message Count {
+  int32 count = 1;
+}

@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package comment;
+
+option go_package = "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb";
+
+import "commons.proto";
+
+// Fields marked optional carry presence: a field that is not set (a NULL column, or a field an update leaves as
+// it is) is told apart from its zero value (false, 0, "").
+message Comment {
+  string id = 1;
+  optional string text = 2;
+  optional string author = 3;
+  optional string post = 4;
+  string createdAt = 5;
+  string updatedAt = 6;
+  int32 version = 7;
+}
+
+message CommentEdge {
+  Comment node = 1;
+  string cursor = 2;
+}
+
+message CreateCommentInput {
+  optional string text = 1;
+  optional string author = 2;
+  optional string post = 3;
+}
+
+message UpdateCommentInput {
+  string id = 1;
+  Comment data = 2;
+}
+
+message FindCommentsPayload {
+  repeated CommentEdge edges = 1;
+  commons.PageInfo pageInfo = 2;
+}
+
+message FindCommentsBatchPayload {
+  // One page per value of the BatchQuery, in the same order.
+  repeated FindCommentsPayload results = 1;
+}
+
+service CommentsService {
+  // A lookup by ids only (where {"id":{"in":[...]}}) reads through the service's cache.
+  rpc findMany (commons.Query) returns (FindCommentsPayload) {}
+  rpc findManyBatch (commons.BatchQuery) returns (FindCommentsBatchPayload) {}
+  // From the service's cache when it holds the comment.
+  rpc findUnique (commons.Id) returns (Comment) {}
+  rpc findFirst (commons.Query) returns (Comment) {}
+  rpc count (commons.Query) returns (commons.Count) {}
+  rpc create (CreateCommentInput) returns (Comment) {}
+  rpc update (UpdateCommentInput) returns (Comment) {}
+  rpc deleteMany (commons.Query) returns (commons.Count) {}
+}

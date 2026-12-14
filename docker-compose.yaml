@@ -1,0 +1,415 @@
+# PgBouncer settings shared by the per-domain poolers below. Transaction pooling lets
+# many client connections share a few Postgres server connections; the services' queries
+# (pgx, without named prepared statements) work with it as-is. Migrations bypass the pooler (DB_DIRECT_HOST).
+x-pgbouncer: &pgbouncer
+  image: "edoburu/pgbouncer:v1.26.1-p0"
+  expose:
+    - "5432"
+  environment: &pgbouncer-env
+    DB_PORT: "5432"
+    DB_USER: "postgres"
+    DB_PASSWORD: "postgres"
+    # Postgres 14+ stores SCRAM secrets; PgBouncer keeps the plain password and does SCRAM both ways.
+    AUTH_TYPE: "scram-sha-256"
+    POOL_MODE: "transaction"
+    # Protocol-level prepared statements survive transaction pooling (PgBouncer 1.21+).
+    MAX_PREPARED_STATEMENTS: "200"
+    MAX_CLIENT_CONN: "500"
+    DEFAULT_POOL_SIZE: "20"
+    MIN_POOL_SIZE: "2"
+    RESERVE_POOL_SIZE: "5"
+    RESERVE_POOL_TIMEOUT: "3"
+    # Keep below the database's max_connections (Postgres default: 100).
+    MAX_DB_CONNECTIONS: "50"
+    ADMIN_USERS: "postgres"
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+  restart: "on-failure"
+
+services:
+  comments-svc:
+    image: "comments-svc:dev"
+    container_name: "comments-svc"
+    build:
+      context: "."
+      args:
+        PACKAGE: "microservices/comments-svc"
+    networks:
+      - "frontend"
+      - "backend"
+      - "commentsdomain"
+    expose:
+      - "50051"
+    depends_on:
+      comments-pgbouncer:
+        condition: service_healthy
+      entity-cache:
+        condition: service_healthy
+    environment:
+      APP_ENV: "test"
+      GRPC_HOST: "0.0.0.0"
+      GRPC_PORT: "50051"
+      # Queries go through PgBouncer; the migrations, run at startup, connect to Postgres directly.
+      DB_HOST: "comments-pgbouncer"
+      DB_PORT: "5432"
+      DB_DIRECT_HOST: "comments-db"
+      DB_DIRECT_PORT: "5432"
+      DB_USERNAME: "postgres"
+      DB_PASSWORD: "postgres"
+      DB_DATABASE: "postgres"
+      DB_SCHEMA: "public"
+      DB_MIGRATE: "true"
+      # The read cache, apart from the gateway's Redis (see entity-cache below)
+      REDIS_HOST: "entity-cache"
+      REDIS_PORT: "6379"
+      CACHE_TTL_SECONDS: "300"
+    healthcheck:
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: "on-failure"
+
+  posts-svc:
+    image: "posts-svc:dev"
+    container_name: "posts-svc"
+    build:
+      context: "."
+      args:
+        PACKAGE: "microservices/posts-svc"
+    networks:
+      - "frontend"
+      - "backend"
+      - "postsdomain"
+    expose:
+      - "50051"
+    depends_on:
+      posts-pgbouncer:
+        condition: service_healthy
+      entity-cache:
+        condition: service_healthy
+    environment:
+      APP_ENV: "test"
+      GRPC_HOST: "0.0.0.0"
+      GRPC_PORT: "50051"
+      # Queries go through PgBouncer; the migrations, run at startup, connect to Postgres directly.
+      DB_HOST: "posts-pgbouncer"
+      DB_PORT: "5432"
+      DB_DIRECT_HOST: "posts-db"
+      DB_DIRECT_PORT: "5432"
+      DB_USERNAME: "postgres"
+      DB_PASSWORD: "postgres"
+      DB_DATABASE: "postgres"
+      DB_SCHEMA: "public"
+      DB_MIGRATE: "true"
+      # The read cache, apart from the gateway's Redis (see entity-cache below)
+      REDIS_HOST: "entity-cache"
+      REDIS_PORT: "6379"
+      CACHE_TTL_SECONDS: "300"
+    healthcheck:
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: "on-failure"
+
+  users-svc:
+    image: "users-svc:dev"
+    container_name: "users-svc"
+    build:
+      context: "."
+      args:
+        PACKAGE: "microservices/users-svc"
+    networks:
+      - "frontend"
+      - "backend"
+      - "usersdomain"
+    expose:
+      - "50051"
+    depends_on:
+      users-pgbouncer:
+        condition: service_healthy
+      entity-cache:
+        condition: service_healthy
+    environment:
+      APP_ENV: "test"
+      GRPC_HOST: "0.0.0.0"
+      GRPC_PORT: "50051"
+      # Queries go through PgBouncer; the migrations, run at startup, connect to Postgres directly.
+      DB_HOST: "users-pgbouncer"
+      DB_PORT: "5432"
+      DB_DIRECT_HOST: "users-db"
+      DB_DIRECT_PORT: "5432"
+      DB_USERNAME: "postgres"
+      DB_PASSWORD: "postgres"
+      DB_DATABASE: "postgres"
+      DB_SCHEMA: "public"
+      DB_MIGRATE: "true"
+      # The read cache, apart from the gateway's Redis (see entity-cache below)
+      REDIS_HOST: "entity-cache"
+      REDIS_PORT: "6379"
+      CACHE_TTL_SECONDS: "300"
+    healthcheck:
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: "on-failure"
+
+  mailer-svc:
+    image: "mailer-svc:dev"
+    container_name: "mailer-svc"
+    build:
+      context: "."
+      args:
+        PACKAGE: "microservices/mailer-svc"
+    networks:
+      - "frontend"
+      - "mailerdomain"
+    expose:
+      - "50051"
+    environment:
+      APP_ENV: "test"
+      GRPC_HOST: "0.0.0.0"
+      GRPC_PORT: "50051"
+      # Mailpit catches every mail: read them on http://localhost:8025
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: "1025"
+      SMTP_SECURE: "false"
+      MAIL_FROM: "\"GraphQL Blog\" <no-reply@blog.localhost>"
+    depends_on:
+      - "mailpit"
+    healthcheck:
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: "on-failure"
+
+  mailpit:
+    image: "axllent/mailpit:v1.35"
+    container_name: "mailpit"
+    networks:
+      - "mailerdomain"
+    ports:
+      # The web UI shows every mail, password reset links included: this machine only
+      - "127.0.0.1:8025:8025"
+    restart: "on-failure"
+
+  api-gateway:
+    image: "api-gateway:dev"
+    container_name: "api-gateway"
+    build:
+      context: "."
+      args:
+        PACKAGE: "api-gateway"
+    networks:
+      - "frontend"
+    ports:
+      - "3000:3000"
+    depends_on:
+      cache:
+        condition: service_healthy
+      comments-svc:
+        condition: service_healthy
+      posts-svc:
+        condition: service_healthy
+      users-svc:
+        condition: service_healthy
+      mailer-svc:
+        condition: service_healthy
+    environment:
+      APP_ENV: "test"
+      GRAPHQL_PORT: "3000"
+      JWT_ACCESSTOKEN_SECRET: "VtWeuJo5cPrH1gzvLX0HwPkcbVVeMkV0/a2JFeP3hGE="
+      JWT_REFRESHTOKEN_SECRET: "tPQz6vb7nJDilma85OQExilvgZX+QyEf1CL95DmfBLA="
+      JWT_ISSUER: "application"
+      JWT_AUDIENCE: "public"
+      COMMENTS_SVC_URL: "comments-svc:50051"
+      POSTS_SVC_URL: "posts-svc:50051"
+      USERS_SVC_URL: "users-svc:50051"
+      MAILER_SVC_URL: "mailer-svc:50051"
+      # The page of the web app where a password reset link leads (the token is added as ?token=)
+      PASSWORD_RESET_URL: "http://localhost:8080/reset-password"
+      REDIS_HOST: "cache"
+      REDIS_PORT: "6379"
+    healthcheck:
+      # The image has no shell or HTTP client: the gateway checks itself (GET /readyz)
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: "on-failure"
+
+  # The web app: its built files, and /graphql forwarded to the gateway, on one origin (http://localhost:8080)
+  web-app:
+    image: "web-app:dev"
+    container_name: "web-app"
+    build:
+      context: "./web-app"
+    networks:
+      - "frontend"
+    ports:
+      - "8080:8080"
+    volumes:
+      - "./web-app/nginx/graphql-proxy.conf:/etc/nginx/conf.d/locations/graphql-proxy.conf:ro"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "on-failure"
+
+  comments-pgbouncer:
+    <<: *pgbouncer
+    container_name: "comments-pgbouncer"
+    networks:
+      - "commentsdomain"
+    depends_on:
+      comments-db:
+        condition: service_healthy
+    environment:
+      <<: *pgbouncer-env
+      DB_HOST: "comments-db"
+
+  comments-db:
+    image: "postgres:19-alpine"
+    container_name: "comments-db"
+    networks:
+      - "commentsdomain"
+    expose:
+      - "5432"
+    volumes:
+      # PostgreSQL 18+ images keep data in a versioned subdirectory of /var/lib/postgresql
+      - commentsdata:/var/lib/postgresql
+    environment:
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "postgres"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "on-failure"
+
+  posts-pgbouncer:
+    <<: *pgbouncer
+    container_name: "posts-pgbouncer"
+    networks:
+      - "postsdomain"
+    depends_on:
+      posts-db:
+        condition: service_healthy
+    environment:
+      <<: *pgbouncer-env
+      DB_HOST: "posts-db"
+
+  posts-db:
+    image: "postgres:19-alpine"
+    container_name: "posts-db"
+    networks:
+      - "postsdomain"
+    expose:
+      - "5432"
+    volumes:
+      # PostgreSQL 18+ images keep data in a versioned subdirectory of /var/lib/postgresql
+      - postsdata:/var/lib/postgresql
+    environment:
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "postgres"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "on-failure"
+
+  users-pgbouncer:
+    <<: *pgbouncer
+    container_name: "users-pgbouncer"
+    networks:
+      - "usersdomain"
+    depends_on:
+      users-db:
+        condition: service_healthy
+    environment:
+      <<: *pgbouncer-env
+      DB_HOST: "users-db"
+
+  users-db:
+    image: "postgres:19-alpine"
+    container_name: "users-db"
+    networks:
+      - "usersdomain"
+    expose:
+      - "5432"
+    volumes:
+      # PostgreSQL 18+ images keep data in a versioned subdirectory of /var/lib/postgresql
+      - usersdata:/var/lib/postgresql
+    environment:
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "postgres"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "on-failure"
+
+  # The gateway's state: rate limits, refresh sessions, token versions, password resets and subscriptions.
+  # Never evicted: a lost token version would make revoked tokens valid again.
+  cache:
+    image: "redis:8.12-alpine"
+    container_name: "redis-cache"
+    command: ["redis-server", "--maxmemory-policy", "noeviction"]
+    networks:
+      - "frontend"
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "on-failure"
+
+  # The services' read cache of records by id. Bounded, evicts the least recently used records, and
+  # keeps nothing on disk: everything in it can be read again from the databases.
+  entity-cache:
+    image: "redis:8.12-alpine"
+    container_name: "redis-entity-cache"
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    networks:
+      - "backend"
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: "on-failure"
+
+networks:
+  frontend:
+  backend:
+  commentsdomain:
+  postsdomain:
+  usersdomain:
+  mailerdomain:
+
+volumes:
+  commentsdata:
+  postsdata:
+  usersdata:
