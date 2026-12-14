@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: otel-collector
+      app.kubernetes.io/component: telemetry
+    includeSelectors: true
+    includeTemplates: true
+
+resources:
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+
+configMapGenerator:
+  # The collector's pipeline; the name carries a content hash, so a change rolls the pods
+  - name: otel-collector-config
+    files:
+      - config.yaml
+  # Where the traces go: set per environment (see the overlays)
+  - name: otel-collector
+    envs:
+      - config.env

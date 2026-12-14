@@ -12,6 +12,8 @@ labels:
 resources:
   - namespace.yaml
   - ../../base
+  # A trace backend in the namespace (Jaeger, in memory); see k8s/addons/jaeger
+  - ../../addons/jaeger
 
 # Images are built and pushed to GitHub Container Registry by .github/workflows/deploy.yml,
 # tagged with the full commit SHA and "latest". The workflow pins every image to the
@@ -50,6 +52,17 @@ configMapGenerator:
     behavior: merge
     literals:
       - PASSWORD_RESET_URL=https://dev.app.example.com/reset-password
+  # Where the OpenTelemetry Collector sends the traces (see base/otel-collector/config.env)
+  - name: otel-collector
+    behavior: merge
+    literals:
+      - OTLP_TRACES_ENDPOINT=jaeger:4317
+      - OTLP_TRACES_INSECURE=true
+  # The share of the requests whose traces are kept (base/telemetry.env)
+  - name: telemetry
+    behavior: merge
+    literals:
+      - OTEL_TRACES_SAMPLER_ARG=1.0
 
 secretGenerator:
   - name: database

@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Jaeger all-in-one, keeping traces in memory: a trace backend for environments without one (the dev overlay
+# includes it). Not for production: one replica, and its traces are lost when it restarts. There, point the collector
+# at a lasting backend instead (OTLP_TRACES_ENDPOINT in the otel-collector config).
+#
+# Its UI is not exposed: kubectl -n <namespace> port-forward svc/jaeger 16686, then http://localhost:16686.
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: jaeger
+      app.kubernetes.io/component: telemetry
+    includeSelectors: true
+    includeTemplates: true
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  - network-policy.yaml

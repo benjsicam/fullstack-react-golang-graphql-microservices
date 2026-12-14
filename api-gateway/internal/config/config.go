@@ -17,6 +17,8 @@ type Config struct {
 	// Origins other than the gateway's own that browsers may call the API from with the user's cookies
 	CORSOrigins []string
 	TrustProxy  string
+	// Whether to continue the trace that a request's traceparent header names (see server.Options)
+	TrustTraceContext bool
 
 	RedisAddr     string
 	RedisPassword string
@@ -51,22 +53,23 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		Production:       env.IsProduction(),
-		Port:             env.String("GRAPHQL_PORT", "3000"),
-		CORSOrigins:      ParseOrigins(env.String("CORS_ORIGINS", "")),
-		TrustProxy:       env.String("TRUST_PROXY", ""),
-		RedisAddr:        env.String("REDIS_HOST", "localhost") + ":" + env.String("REDIS_PORT", "6379"),
-		RedisPassword:    env.String("REDIS_PASSWORD", ""),
-		JWTAccessSecret:  env.String("JWT_ACCESSTOKEN_SECRET", ""),
-		JWTRefreshSecret: env.String("JWT_REFRESHTOKEN_SECRET", ""),
-		JWTIssuer:        env.String("JWT_ISSUER", ""),
-		JWTAudience:      env.String("JWT_AUDIENCE", ""),
-		PasswordResetURL: resetURL,
-		GRPCTimeout:      time.Duration(env.Int("GRPC_TIMEOUT_MS", int(DefaultGRPCTimeout/time.Millisecond))) * time.Millisecond,
-		UsersURL:         env.String("USERS_SVC_URL", ""),
-		PostsURL:         env.String("POSTS_SVC_URL", ""),
-		CommentsURL:      env.String("COMMENTS_SVC_URL", ""),
-		MailerURL:        env.String("MAILER_SVC_URL", ""),
+		Production:        env.IsProduction(),
+		Port:              env.String("GRAPHQL_PORT", "3000"),
+		CORSOrigins:       ParseOrigins(env.String("CORS_ORIGINS", "")),
+		TrustProxy:        env.String("TRUST_PROXY", ""),
+		TrustTraceContext: env.Bool("TRUST_TRACE_CONTEXT", false),
+		RedisAddr:         env.String("REDIS_HOST", "localhost") + ":" + env.String("REDIS_PORT", "6379"),
+		RedisPassword:     env.String("REDIS_PASSWORD", ""),
+		JWTAccessSecret:   env.String("JWT_ACCESSTOKEN_SECRET", ""),
+		JWTRefreshSecret:  env.String("JWT_REFRESHTOKEN_SECRET", ""),
+		JWTIssuer:         env.String("JWT_ISSUER", ""),
+		JWTAudience:       env.String("JWT_AUDIENCE", ""),
+		PasswordResetURL:  resetURL,
+		GRPCTimeout:       time.Duration(env.Int("GRPC_TIMEOUT_MS", int(DefaultGRPCTimeout/time.Millisecond))) * time.Millisecond,
+		UsersURL:          env.String("USERS_SVC_URL", ""),
+		PostsURL:          env.String("POSTS_SVC_URL", ""),
+		CommentsURL:       env.String("COMMENTS_SVC_URL", ""),
+		MailerURL:         env.String("MAILER_SVC_URL", ""),
 	}, nil
 }
 

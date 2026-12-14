@@ -26,6 +26,7 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/server"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/telemetry"
 )
 
 // ShutdownTimeout is how long in-flight requests have to finish once the gateway is told to stop.
@@ -44,6 +45,8 @@ func main() {
 		logging.Fatal(logger, "Invalid configuration", err)
 	}
 
+	stopTracing := telemetry.Start(context.Background(), "api-gateway", logger)
+
 	rdb := redis.NewClient(&redis.Options{
 		Addr:         cfg.RedisAddr,
 		Password:     cfg.RedisPassword,
@@ -51,6 +54,10 @@ func main() {
 		ReadTimeout:  2 * time.Second,
 		WriteTimeout: 2 * time.Second,
 	})
+
+	if err := telemetry.InstrumentRedis(rdb); err != nil {
+		logger.Warn("Redis commands not traced", logging.Err(err))
+	}
 
 	backends, err := clients.Dial(cfg)
 	if err != nil {
@@ -79,12 +86,13 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 
 	router := server.New(server.Options{
-		Schema:      graph.NewExecutableSchema(graph.Config{Resolvers: resolver}),
-		Clients:     backends,
-		Logger:      logger,
-		Production:  cfg.Production,
-		CORSOrigins: cfg.CORSOrigins,
-		ClientIP:    server.TrustProxy(cfg.TrustProxy),
+		Schema:            graph.NewExecutableSchema(graph.Config{Resolvers: resolver}),
+		Clients:           backends,
+		Logger:            logger,
+		Production:        cfg.Production,
+		CORSOrigins:       cfg.CORSOrigins,
+		ClientIP:          server.TrustProxy(cfg.TrustProxy),
+		TrustTraceContext: cfg.TrustTraceContext,
 	})
 
 	// Canceled on shutdown, which ends the subscriptions: http.Server.Shutdown does not close hijacked connections
@@ -130,6 +138,9 @@ func main() {
 	_ = subscriptions.Close()
 	backends.Close()
 	_ = rdb.Close()
+
+	// Last, so that the spans of the requests and mails that finished above are exported
+	stopTracing()
 
 	logger.Info("Stopped")
 }

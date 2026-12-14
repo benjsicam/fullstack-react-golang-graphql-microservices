@@ -11,6 +11,10 @@ import (
 // Key is the gRPC metadata key, and HTTP header, that carries a request's id between services.
 const Key = "x-request-id"
 
+// SpanAttribute is the attribute of the span of a request that records its id, to find a trace from a request id
+// (the X-Request-Id a client was answered with).
+const SpanAttribute = "request.id"
+
 // Printable, without spaces, and short: the id comes from another process (in the end, from a client), and goes into
 // every log line of the request.
 var valid = regexp.MustCompile(`^[\w.:-]{1,128}$`)

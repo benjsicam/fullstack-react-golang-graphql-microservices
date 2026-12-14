@@ -6,14 +6,19 @@ Plain manifests composed with [Kustomize](https://kustomize.io/) (built into `ku
 k8s/
 ├── base/                     # environment-agnostic
 │   ├── kustomization.yaml
-│   ├── network-policies.yaml # default-deny ingress, then web app and gateway <- world, services <- gateway, pgbouncer <- db services
+│   ├── network-policies.yaml # default-deny ingress, then web app and gateway <- world, services <- gateway, pgbouncer <- db services,
+│   │                         # otel-collector <- the Go services
+│   ├── telemetry.env         # OpenTelemetry SDK settings of every Go service (OTLP endpoint, sampling)
 │   ├── web-app/              # Deployment (nginx), Service, HTTPRoute (app host, /graphql -> api-gateway), HPA, PDB, ServiceAccount
 │   ├── api-gateway/          # Deployment, Service, HTTPRoute, HPA, VPA, PDB, ServiceAccount, config.env
 │   ├── users-svc/            # Deployment, Service, HPA, VPA, PDB, ServiceAccount, config.env
 │   ├── posts-svc/
 │   ├── comments-svc/
 │   ├── mailer-svc/
-│   └── pgbouncer/            # Deployment, Service, PDB, ServiceAccount, config.env
+│   ├── pgbouncer/            # Deployment, Service, PDB, ServiceAccount, config.env
+│   └── otel-collector/       # OpenTelemetry Collector: Deployment, Service, PDB, ServiceAccount, config.yaml, config.env
+├── addons/
+│   └── jaeger/               # Jaeger in memory, a trace backend for dev (included by overlays/dev)
 └── overlays/
     ├── dev/                  # namespace dev,  1-3 replicas per service
     ├── staging/              # namespace stg,  2-6 replicas
@@ -75,6 +80,15 @@ users-svc / posts-svc / comments-svc ──(queries)──> pgbouncer Service �
 * **Network policy.** `pgbouncer-ingress` admits only users-svc, posts-svc and comments-svc on port 5432. Egress stays open, as the services still reach Postgres directly for migrations.
 * **TLS.** `SERVER_TLS_SSLMODE=prefer` encrypts the hop to Postgres when it offers TLS. Set `require` or `verify-full` (with a CA file mounted from a Secret) where your database enforces it.
 * Hardened like the services: UID 70 (`postgres` in the image), read-only root filesystem, no capabilities. The entrypoint renders `pgbouncer.ini` and `userlist.txt` into a memory-backed `emptyDir` at `/etc/pgbouncer`.
+
+## Tracing
+
+Every Go service sends its spans over OTLP to the `otel-collector` Service in its namespace (`base/telemetry.env`), with its pod, node, deployment and namespace as resource attributes (the namespace is also `deployment.environment.name`). The collector, two stateless replicas, limits its memory, drops query strings from the spans, and exports to `OTLP_TRACES_ENDPOINT` over OTLP/gRPC with retries and a queue:
+
+* **dev** exports to Jaeger in the namespace (`addons/jaeger`, in memory) and keeps every trace. See them with `kubectl -n dev port-forward svc/jaeger 16686`, then [http://localhost:16686](http://localhost:16686).
+* **staging** (half the traces) and **prod** (one in ten) export to the placeholder endpoints in their `kustomization.yaml`: set them to your backend (Grafana Tempo, Jaeger with storage, or a vendor's OTLP endpoint). A backend that needs an API key takes a `headers` entry on the exporter in `base/otel-collector/config.yaml`, read from a Secret through an environment variable.
+
+Sampling happens at the gateway (`OTEL_TRACES_SAMPLER_ARG`), and the microservices follow it. A backend that is down never fails a request: the collector retries, then drops.
 
 ## Resources and autoscaling
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqltrace"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/limits"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/reqctx"
@@ -38,6 +39,8 @@ type Options struct {
 	// Origins other than the gateway's own whose pages may use the API with the user's cookies
 	CORSOrigins []string
 	ClientIP    ClientIP
+	// Whether to continue the trace named by a request's traceparent header (see Tracing)
+	TrustTraceContext bool
 }
 
 type contextKey int
@@ -68,7 +71,8 @@ func New(options Options) *gin.Engine {
 	// The client's address is taken as TRUST_PROXY says (see Common), never from gin's ClientIP
 	_ = router.SetTrustedProxies(nil)
 
-	router.Use(Common(options.Logger, clientIP))
+	// Tracing first, so that the request's log line has its trace id
+	router.Use(Tracing(options.TrustTraceContext), Common(options.Logger, clientIP))
 
 	router.Any("/", CORS(options.CORSOrigins), CSRF(), LimitBody(), GraphQL(options))
 	getOrHead(router, LivenessPath, func(c *gin.Context) {
@@ -107,6 +111,7 @@ func GraphQL(options Options) gin.HandlerFunc {
 
 	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 	srv.Use(limits.Extension{})
+	srv.Use(gqltrace.Extension{})
 
 	// In production, the schema is not discoverable: no introspection, no "Did you mean" in errors (see gqlerr)
 	if options.Production {

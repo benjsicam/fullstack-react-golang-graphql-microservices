@@ -7,9 +7,13 @@ import (
 	"strconv"
 
 	"github.com/wneessen/go-mail"
+	"go.opentelemetry.io/otel/codes"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/telemetry"
 )
 
 // DefaultFrom is the sender of every mail, unless MAIL_FROM says otherwise.
@@ -89,6 +93,8 @@ type SMTPConfig struct {
 type SMTPSender struct {
 	client *mail.Client
 	from   string
+	host   string
+	port   int
 }
 
 // NewSMTPSender checks the configuration: a typo must stop the service at startup, rather than send to another port
@@ -130,11 +136,23 @@ func NewSMTPSender(config SMTPConfig) (*SMTPSender, error) {
 		from = DefaultFrom
 	}
 
-	return &SMTPSender{client: client, from: from}, nil
+	return &SMTPSender{client: client, from: from, host: config.Host, port: port}, nil
 }
 
-// Send sends one HTML mail.
-func (s *SMTPSender) Send(ctx context.Context, to, subject, html string) error {
+// Send sends one HTML mail, in a client span of the call's trace. The span names the SMTP server, never the recipient,
+// and a failure only by its type: an SMTP server's answer can quote the address.
+func (s *SMTPSender) Send(ctx context.Context, to, subject, html string) (err error) {
+	ctx, span := telemetry.Tracer().Start(ctx, "smtp send", trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(semconv.ServerAddress(s.host), semconv.ServerPort(s.port)))
+	defer func() {
+		if err != nil {
+			span.SetAttributes(semconv.ErrorTypeKey.String(fmt.Sprintf("%T", err)))
+			span.SetStatus(codes.Error, "mail not sent")
+		}
+
+		span.End()
+	}()
+
 	message := mail.NewMsg()
 
 	if err := message.From(s.from); err != nil {

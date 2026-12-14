@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -100,7 +101,8 @@ func build(getenv Env, host, port string) string {
 
 // Config is the pgx configuration of a connection string. The schema parameter, which PostgreSQL does not know, is
 // dropped (queries qualify their tables), and so is Prisma's pgbouncer flag. Statements are sent unnamed, which
-// PgBouncer's transaction pooling handles as is.
+// PgBouncer's transaction pooling handles as is. Queries made in a traced request are spans of its trace: the SQL is
+// recorded, which has placeholders for the values, never the values themselves.
 func Config(connString string) (*pgxpool.Config, error) {
 	parsed, err := url.Parse(connString)
 	if err != nil {
@@ -118,6 +120,7 @@ func Config(connString string) (*pgxpool.Config, error) {
 	}
 
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	config.ConnConfig.Tracer = otelpgx.NewTracer()
 
 	return config, nil
 }

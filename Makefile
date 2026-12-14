@@ -25,6 +25,8 @@ PROTOC_GEN_GO_VERSION ?= v1.36.12
 PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
 PROTOC_GEN_DOC_IMAGE ?= pseudomuto/protoc-gen-doc
 GATEWAY_URL ?= http://localhost:3000
+# Where the e2e tests look for the stack's traces (Jaeger, in Docker Compose); empty skips the tracing tests
+JAEGER_URL ?= http://localhost:16686
 
 .PHONY: help
 help: ## List the available targets
@@ -86,8 +88,8 @@ test: ## Run the Go unit tests and the web app's tests
 	cd web-app && npm test
 
 .PHONY: e2e
-e2e: ## Run the end-to-end tests against a running stack at GATEWAY_URL (default http://localhost:3000)
-	GATEWAY_URL=$(GATEWAY_URL) go test -tags e2e -count=1 ./api-gateway/e2e
+e2e: ## Run the end-to-end tests against a running stack at GATEWAY_URL (default http://localhost:3000), and check its traces in Jaeger at JAEGER_URL
+	GATEWAY_URL=$(GATEWAY_URL) JAEGER_URL=$(JAEGER_URL) go test -tags e2e -count=1 ./api-gateway/e2e
 
 .PHONY: web-dev
 web-dev: ## Run the web app's dev server on http://localhost:5173, with /graphql forwarded to the gateway on :3000

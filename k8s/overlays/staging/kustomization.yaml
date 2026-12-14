@@ -50,6 +50,16 @@ configMapGenerator:
     behavior: merge
     literals:
       - PASSWORD_RESET_URL=https://stg.app.example.com/reset-password
+  # Where the OpenTelemetry Collector sends the traces (see base/otel-collector/config.env)
+  - name: otel-collector
+    behavior: merge
+    literals:
+      - OTLP_TRACES_ENDPOINT=otlp.staging.example.com:4317
+  # The share of the requests whose traces are kept (base/telemetry.env)
+  - name: telemetry
+    behavior: merge
+    literals:
+      - OTEL_TRACES_SAMPLER_ARG=0.5
 
 secretGenerator:
   - name: database

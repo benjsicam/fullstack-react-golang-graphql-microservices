@@ -29,6 +29,17 @@ x-pgbouncer: &pgbouncer
     retries: 5
   restart: "on-failure"
 
+# Tracing: every Go service sends its spans over OTLP to the OpenTelemetry Collector, which forwards them to Jaeger
+# (http://localhost:16686). The standard OTEL_* variables configure the SDK; see "Distributed tracing" in the README.
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+  # Every trace locally; keep a share of them in production (parentbased_traceidratio)
+  OTEL_TRACES_SAMPLER: "parentbased_always_on"
+  # Spans are sent within a second, so that a trace shows up in Jaeger right after the request
+  OTEL_BSP_SCHEDULE_DELAY: "1000"
+  OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=local,service.namespace=blog"
+
 services:
   comments-svc:
     image: "comments-svc:dev"
@@ -41,14 +52,18 @@ services:
       - "frontend"
       - "backend"
       - "commentsdomain"
+      - "telemetry"
     expose:
       - "50051"
     depends_on:
+      otel-collector:
+        condition: service_started
       comments-pgbouncer:
         condition: service_healthy
       entity-cache:
         condition: service_healthy
     environment:
+      <<: *otel-env
       APP_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -85,14 +100,18 @@ services:
       - "frontend"
       - "backend"
       - "postsdomain"
+      - "telemetry"
     expose:
       - "50051"
     depends_on:
+      otel-collector:
+        condition: service_started
       posts-pgbouncer:
         condition: service_healthy
       entity-cache:
         condition: service_healthy
     environment:
+      <<: *otel-env
       APP_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -129,14 +148,18 @@ services:
       - "frontend"
       - "backend"
       - "usersdomain"
+      - "telemetry"
     expose:
       - "50051"
     depends_on:
+      otel-collector:
+        condition: service_started
       users-pgbouncer:
         condition: service_healthy
       entity-cache:
         condition: service_healthy
     environment:
+      <<: *otel-env
       APP_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -172,9 +195,11 @@ services:
     networks:
       - "frontend"
       - "mailerdomain"
+      - "telemetry"
     expose:
       - "50051"
     environment:
+      <<: *otel-env
       APP_ENV: "test"
       GRPC_HOST: "0.0.0.0"
       GRPC_PORT: "50051"
@@ -184,7 +209,10 @@ services:
       SMTP_SECURE: "false"
       MAIL_FROM: "\"GraphQL Blog\" <no-reply@blog.localhost>"
     depends_on:
-      - "mailpit"
+      mailpit:
+        condition: service_started
+      otel-collector:
+        condition: service_started
     healthcheck:
       test: ["CMD", "/app", "healthcheck"]
       interval: 10s
@@ -212,9 +240,12 @@ services:
         PACKAGE: "api-gateway"
     networks:
       - "frontend"
+      - "telemetry"
     ports:
       - "3000:3000"
     depends_on:
+      otel-collector:
+        condition: service_started
       cache:
         condition: service_healthy
       comments-svc:
@@ -226,6 +257,7 @@ services:
       mailer-svc:
         condition: service_healthy
     environment:
+      <<: *otel-env
       APP_ENV: "test"
       GRAPHQL_PORT: "3000"
       JWT_ACCESSTOKEN_SECRET: "VtWeuJo5cPrH1gzvLX0HwPkcbVVeMkV0/a2JFeP3hGE="
@@ -401,6 +433,35 @@ services:
       retries: 5
     restart: "on-failure"
 
+  # Receives the spans of every service over OTLP (gRPC on 4317, HTTP on 4318), and exports them to Jaeger. See
+  # otel-collector/config.yaml.
+  otel-collector:
+    image: "otel/opentelemetry-collector-contrib:0.167.0"
+    container_name: "otel-collector"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - "./otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro"
+    networks:
+      - "telemetry"
+    expose:
+      - "4317"
+      - "4318"
+    depends_on:
+      - "jaeger"
+    restart: "on-failure"
+
+  # Stores the traces in memory and shows them on http://localhost:16686 (this machine only)
+  jaeger:
+    image: "jaegertracing/jaeger:2.23.0"
+    container_name: "jaeger"
+    networks:
+      - "telemetry"
+    expose:
+      - "4317"
+    ports:
+      - "127.0.0.1:16686:16686"
+    restart: "on-failure"
+
 networks:
   frontend:
   backend:
@@ -408,6 +469,7 @@ networks:
   postsdomain:
   usersdomain:
   mailerdomain:
+  telemetry:
 
 volumes:
   commentsdata:

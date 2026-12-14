@@ -1,5 +1,5 @@
-// Package service starts a database-backed microservice: its logger, database (and migrations), read cache, gRPC
-// server and health checks.
+// Package service starts a database-backed microservice: its logger, tracing, database (and migrations), read cache,
+// gRPC server and health checks.
 package service
 
 import (
@@ -20,6 +20,7 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/health"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/store"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/telemetry"
 )
 
 // Dependencies are what a service's handlers use.
@@ -65,6 +66,9 @@ func Main(definition Definition) {
 
 		return
 	}
+
+	stopTracing := telemetry.Start(ctx, definition.Name, logger)
+	defer stopTracing()
 
 	if env.Bool("DB_MIGRATE", true) {
 		if err := migrate(ctx, definition, schema, logger); err != nil {

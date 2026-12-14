@@ -53,12 +53,31 @@ spec:
           envFrom:
             - configMapRef:
                 name: users-svc
+            # The OpenTelemetry SDK's settings, shared by every service
+            - configMapRef:
+                name: telemetry
             - secretRef:
                 name: database
             # The read cache, a Redis of its own (not the gateway's `cache`)
             - secretRef:
                 name: entity-cache
           env:
+            # The pod, namespace and node in the service's spans, and the namespace (dev, staging, prod) as the
+            # environment
+            - name: K8S_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: K8S_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(K8S_POD_NAME),k8s.namespace.name=$(K8S_NAMESPACE),k8s.node.name=$(K8S_NODE_NAME),k8s.deployment.name=users-svc,deployment.environment.name=$(K8S_NAMESPACE),service.namespace=blog
             # A soft memory limit for the Go runtime: the garbage collector works harder as the
             # heap nears the container's limit, instead of the process getting OOM-killed. It
             # follows the VerticalPodAutoscaler, as it is read from the container's limit.

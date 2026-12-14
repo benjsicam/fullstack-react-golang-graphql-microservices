@@ -24,13 +24,17 @@ COPY microservices ./microservices
 COPY api-gateway ./api-gateway
 
 ARG PACKAGE
+# The version the service reports in its traces (service.version), such as the commit. When empty, it reports the
+# commit Go recorded in the binary, if any
+ARG VERSION=""
 ARG TARGETOS
 ARG TARGETARCH
 
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     test -n "${PACKAGE}" || (echo "Set the PACKAGE build argument, e.g. microservices/users-svc" && exit 1); \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o /out/app "./${PACKAGE}"
+    go build -trimpath -ldflags="-s -w -X github.com/benjsicam/react-golang-graphql-microservices/internal/telemetry.Version=${VERSION}" \
+      -o /out/app "./${PACKAGE}"
 
 FROM gcr.io/distroless/static-debian13:nonroot
 
