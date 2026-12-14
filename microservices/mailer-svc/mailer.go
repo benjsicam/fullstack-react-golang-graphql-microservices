@@ -1,0 +1,156 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/wneessen/go-mail"
+
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+)
+
+// DefaultFrom is the sender of every mail, unless MAIL_FROM says otherwise.
+const DefaultFrom = `"GraphQL Blog" <no-reply@localhost>`
+
+// Sender sends a rendered mail.
+type Sender interface {
+	Send(ctx context.Context, to, subject, html string) error
+}
+
+// Server implements mailer.MailerService.
+type Server struct {
+	mailerpb.UnimplementedMailerServiceServer
+	renderer *Renderer
+	sender   Sender
+}
+
+// NewServer is the gRPC service of mail.
+func NewServer(renderer *Renderer, sender Sender) *Server {
+	return &Server{renderer: renderer, sender: sender}
+}
+
+// Send renders a template with its data (JSON) and sends it to one address. Neither the address nor the data is
+// logged: they are personal, and the data can hold a password reset link.
+func (s *Server) Send(ctx context.Context, input *mailerpb.SendMailInput) (*mailerpb.SendMailPayload, error) {
+	definition, ok := Templates[input.GetTemplate()]
+	if !ok {
+		return nil, rpcerr.Invalid("Unknown template.")
+	}
+
+	if !IsSingleAddress(input.GetTo()) {
+		return nil, rpcerr.Invalid("The recipient must be one email address.")
+	}
+
+	var data any
+	if err := json.Unmarshal(input.GetData(), &data); err != nil {
+		return nil, rpcerr.Invalid("The template data is not JSON.")
+	}
+
+	object, ok := data.(map[string]any)
+	if !ok {
+		return nil, rpcerr.Invalid("The template data must be a JSON object.")
+	}
+
+	context, invalid := Context(definition, object)
+	if invalid != "" {
+		return nil, rpcerr.Invalid(fmt.Sprintf("The template data has no valid %s.", invalid))
+	}
+
+	context["subject"] = definition.Subject
+
+	html, err := s.renderer.Render(input.GetTemplate(), context)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.sender.Send(ctx, input.GetTo(), definition.Subject, html); err != nil {
+		return nil, err
+	}
+
+	return &mailerpb.SendMailPayload{IsSent: true}, nil
+}
+
+// SMTPConfig is the SMTP connection. Secure is TLS from the start (port 465 by default); otherwise the connection is
+// upgraded with STARTTLS when the server offers it (port 587 by default). Without User, no login is attempted, as
+// with a local relay or Mailpit.
+type SMTPConfig struct {
+	Host     string
+	Port     string
+	Secure   bool
+	User     string
+	Password string
+	From     string
+}
+
+// SMTPSender sends mail over SMTP.
+type SMTPSender struct {
+	client *mail.Client
+	from   string
+}
+
+// NewSMTPSender checks the configuration: a typo must stop the service at startup, rather than send to another port
+// than the one configured.
+func NewSMTPSender(config SMTPConfig) (*SMTPSender, error) {
+	port := 587
+	if config.Secure {
+		port = 465
+	}
+
+	if config.Port != "" {
+		parsed, err := strconv.Atoi(config.Port)
+		if err != nil || parsed < 1 || parsed > 65535 {
+			return nil, fmt.Errorf("SMTP_PORT must be a port number, not %q", config.Port)
+		}
+
+		port = parsed
+	}
+
+	options := []mail.Option{mail.WithPort(port)}
+
+	if config.Secure {
+		options = append(options, mail.WithSSL())
+	} else {
+		options = append(options, mail.WithTLSPolicy(mail.TLSOpportunistic))
+	}
+
+	if config.User != "" {
+		options = append(options, mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover), mail.WithUsername(config.User), mail.WithPassword(config.Password))
+	}
+
+	client, err := mail.NewClient(config.Host, options...)
+	if err != nil {
+		return nil, err
+	}
+
+	from := config.From
+	if from == "" {
+		from = DefaultFrom
+	}
+
+	return &SMTPSender{client: client, from: from}, nil
+}
+
+// Send sends one HTML mail.
+func (s *SMTPSender) Send(ctx context.Context, to, subject, html string) error {
+	message := mail.NewMsg()
+
+	if err := message.From(s.from); err != nil {
+		return err
+	}
+
+	if err := message.To(to); err != nil {
+		return rpcerr.Invalid("The recipient must be one email address.")
+	}
+
+	message.Subject(subject)
+	message.SetBodyString(mail.TypeTextHTML, html)
+
+	if err := s.client.DialAndSendWithContext(ctx, message); err != nil {
+		return rpcerr.Unavailable(err)
+	}
+
+	return nil
+}

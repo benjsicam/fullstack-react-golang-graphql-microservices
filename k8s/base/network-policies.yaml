@@ -1,0 +1,93 @@
+# Deny all ingress by default, then open only the paths the app uses:
+# the outside world -> web-app and api-gateway (HTTP), api-gateway -> each microservice (gRPC),
+# users/posts/comments-svc -> pgbouncer (Postgres protocol).
+# Kubelet probes are not affected by NetworkPolicy. Egress is left open because the
+# database, Redis and SMTP endpoints live outside the cluster and differ per environment
+# (the gateway uses its Redis, `cache`, for subscriptions, rate limits and refresh token
+# sessions; users/posts/comments-svc use another, `entity-cache`, as a read cache);
+# tighten it with egress rules for their CIDRs where you know them. The services still
+# reach Postgres directly, but only for `prisma migrate deploy` at startup.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-gateway-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    # Reached through the shared Gateway's data plane, which runs in another namespace.
+    - ports:
+        - port: http
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-app-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: web-app
+  policyTypes:
+    - Ingress
+  ingress:
+    # Reached through the shared Gateway's data plane, which runs in another namespace.
+    - ports:
+        - port: http
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: microservices-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: microservice
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+      ports:
+        - port: grpc
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pgbouncer-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pgbouncer
+  policyTypes:
+    - Ingress
+  ingress:
+    # Only the services that own a database; the gateway and mailer-svc have no business here.
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - users-svc
+                  - posts-svc
+                  - comments-svc
+      ports:
+        - port: postgres
+          protocol: TCP
