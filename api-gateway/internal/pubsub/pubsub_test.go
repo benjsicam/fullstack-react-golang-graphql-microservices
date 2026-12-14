@@ -106,16 +106,28 @@ func TestReceive(t *testing.T) {
 
 	logger := slog.New(slog.DiscardHandler)
 
-	if got, ok := receive[event](subscriptionCtx, logger, PostAdded, data, nil); !ok || got.ID != "1" {
+	got, span := receive[event](subscriptionCtx, logger, PostAdded, data, nil)
+	if got == nil || got.ID != "1" {
 		t.Fatalf("not delivered: %v", got)
 	}
 
-	if _, ok := receive(subscriptionCtx, logger, PostAdded, data, func(e *event) bool { return e.ID == "2" }); ok {
-		t.Fatal("delivered an event the filter drops")
+	// The span lasts until the event is delivered: the caller ends it
+	if len(recorder.Ended()) != 1 {
+		t.Fatal("the span ended before the event was delivered")
 	}
 
-	if _, ok := receive[event](subscriptionCtx, logger, PostAdded, []byte(`not json`), nil); ok {
+	span.End()
+
+	if got, span := receive(subscriptionCtx, logger, PostAdded, data, func(e *event) bool { return e.ID == "2" }); got != nil {
+		t.Fatal("delivered an event the filter drops")
+	} else {
+		span.End()
+	}
+
+	if got, span := receive[event](subscriptionCtx, logger, PostAdded, []byte(`not json`), nil); got != nil {
 		t.Fatal("delivered an event that is not JSON")
+	} else {
+		span.End()
 	}
 
 	spans := recorder.Ended()
@@ -149,9 +161,12 @@ func TestReceiveWithoutTraceUnderARemoteSubscription(t *testing.T) {
 	})
 	ctx := trace.ContextWithRemoteSpanContext(context.Background(), remote)
 
-	if _, ok := receive[event](ctx, slog.New(slog.DiscardHandler), PostAdded, []byte(`{"id":"1"}`), nil); !ok {
+	got, span := receive[event](ctx, slog.New(slog.DiscardHandler), PostAdded, []byte(`{"id":"1"}`), nil)
+	if got == nil {
 		t.Fatal("not delivered")
 	}
+
+	span.End()
 
 	spans := recorder.Ended()
 	if len(spans) != 1 || spans[0].Parent().IsValid() || spans[0].SpanContext().TraceID() == remote.TraceID() {

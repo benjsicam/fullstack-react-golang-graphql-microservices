@@ -1,8 +1,9 @@
 // Package pubsub carries subscription events between gateway replicas through Redis: a mutation on one replica
 // publishes, and every replica delivers the event to its own subscribers.
 //
-// Events carry the trace context of the mutation that published them, so that each delivery to a subscriber is a span
-// (a consumer span) of the mutation's trace: the trace shows who got the event, on which replica, and when.
+// Events carry the trace context of the mutation that published them, so that each event a subscriber receives is a
+// span (a consumer span) of the mutation's trace, from its arrival until the subscriber takes it: the trace shows who
+// got the event, on which replica, and when. An event a subscriber's filter drops is marked so.
 package pubsub
 
 import (
@@ -150,14 +151,20 @@ func Subscribe[T any](ctx context.Context, p *PubSub, topic string, keep func(*T
 			case <-ctx.Done():
 				return
 			case data := <-raw:
-				event, deliver := receive(ctx, p.logger, topic, data, keep)
-				if !deliver {
+				event, span := receive(ctx, p.logger, topic, data, keep)
+				if event == nil {
+					span.End()
+
 					continue
 				}
 
+				// The span lasts until the subscriber takes the event, so that a slow one shows
 				select {
 				case events <- event:
+					span.End()
 				case <-ctx.Done():
+					span.End()
+
 					return
 				}
 			}
@@ -167,9 +174,10 @@ func Subscribe[T any](ctx context.Context, p *PubSub, topic string, keep func(*T
 	return events, nil
 }
 
-// receive decodes an event and tells whether to deliver it, in a consumer span of the publisher's trace that links to
-// the subscription's own trace.
-func receive[T any](ctx context.Context, logger *slog.Logger, topic string, data []byte, keep func(*T) bool) (*T, bool) {
+// receive decodes an event, and returns it unless it is not to be delivered (nil), with its consumer span: a span of
+// the publisher's trace that links to the subscription's own trace, for the caller to end once the event is
+// delivered. An event the subscription's filter drops still has its span, marked messaging.event.filtered.
+func receive[T any](ctx context.Context, logger *slog.Logger, topic string, data []byte, keep func(*T) bool) (*T, trace.Span) {
 	event := new(T)
 
 	// Decoded into a fresh context, so that the span's parent is the publisher's span, or none when the event does
@@ -186,23 +194,22 @@ func receive[T any](ctx context.Context, logger *slog.Logger, topic string, data
 	}
 
 	_, span := telemetry.Tracer().Start(publisher, "process "+topic, options...)
-	defer span.End()
 
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "event not decoded")
 		logger.WarnContext(ctx, "Subscription event not decoded", "topic", topic, logging.Err(err))
 
-		return nil, false
+		return nil, span
 	}
 
 	if keep != nil && !keep(event) {
 		span.SetAttributes(attribute.Bool("messaging.event.filtered", true))
 
-		return nil, false
+		return nil, span
 	}
 
-	return event, true
+	return event, span
 }
 
 // Close stops listening to Redis.

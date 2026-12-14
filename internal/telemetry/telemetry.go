@@ -123,7 +123,7 @@ func Start(ctx context.Context, service string, logger *slog.Logger) (stop func(
 	return stop
 }
 
-// Enabled is whether spans are exported: unless OTEL_SDK_DISABLED is true, when OTEL_TRACES_EXPORTER is otlp, or is
+// Enabled is whether spans are exported: unless OTEL_SDK_DISABLED is true, when OTEL_TRACES_EXPORTER lists otlp, or is
 // unset and an OTLP endpoint is configured. Unlike the specification's default (otlp to localhost), an unconfigured
 // service exports nothing, so that tests and local runs without a collector do not keep failing to export.
 func Enabled() bool {
@@ -131,15 +131,19 @@ func Enabled() bool {
 		return false
 	}
 
-	switch strings.ToLower(env.String("OTEL_TRACES_EXPORTER", "")) {
-	case "otlp":
-		return true
-	case "":
+	exporters := strings.ToLower(env.String("OTEL_TRACES_EXPORTER", ""))
+	if exporters == "" {
 		return env.String("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "") != "" || env.String("OTEL_EXPORTER_OTLP_ENDPOINT", "") != ""
-	default:
-		// none, or an exporter this service does not have
-		return false
 	}
+
+	// A comma-separated list: otlp is the only exporter this service has, and the others (none, console) are ignored
+	for _, exporter := range strings.Split(exporters, ",") {
+		if strings.TrimSpace(exporter) == "otlp" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // protocol is the OTLP protocol of the traces: OTEL_EXPORTER_OTLP_TRACES_PROTOCOL, OTEL_EXPORTER_OTLP_PROTOCOL or
