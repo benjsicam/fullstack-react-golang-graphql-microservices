@@ -8,11 +8,11 @@ import (
 
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/env"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/grpcserver"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/health"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/grpcserver"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/health"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 func main() {

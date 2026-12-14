@@ -9,8 +9,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
 type sent struct{ to, subject, html string }

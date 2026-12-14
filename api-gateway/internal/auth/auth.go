@@ -10,11 +10,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/reqctx"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/reqctx"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
 )
 
 // The cookies that carry the tokens, and how long browsers keep them.

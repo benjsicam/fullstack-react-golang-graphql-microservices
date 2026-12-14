@@ -11,12 +11,12 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/config"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/postpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/config"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/postpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
 
 // UserKey is the metadata key that carries the id of the user making a change, for the microservices to check

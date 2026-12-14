@@ -13,13 +13,13 @@ import (
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/database"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/entitycache"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/env"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/grpcserver"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/health"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/store"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/database"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/entitycache"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/grpcserver"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/health"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/store"
 )
 
 // Dependencies are what a service's handlers use.

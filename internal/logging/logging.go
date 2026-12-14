@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/env"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
 
 // Levels beyond slog's own, named as LOG_LEVEL names them.

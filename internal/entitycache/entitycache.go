@@ -16,8 +16,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
 // DefaultTTL is how long a record stays cached, unless CACHE_TTL_SECONDS says otherwise.

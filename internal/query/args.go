@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
 // DefaultPageSize is the page size of findMany when the query gives none.

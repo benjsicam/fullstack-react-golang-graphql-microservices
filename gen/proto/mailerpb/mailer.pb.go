@@ -137,7 +137,7 @@ const file_mailer_proto_rawDesc = "" +
 	"\x0fSendMailPayload\x12\x16\n" +
 	"\x06isSent\x18\x01 \x01(\bR\x06isSent2I\n" +
 	"\rMailerService\x128\n" +
-	"\x04send\x12\x15.mailer.SendMailInput\x1a\x17.mailer.SendMailPayload\"\x00BVZTgithub.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpbb\x06proto3"
+	"\x04send\x12\x15.mailer.SendMailInput\x1a\x17.mailer.SendMailPayload\"\x00BLZJgithub.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpbb\x06proto3"
 
 var (
 	file_mailer_proto_rawDescOnce sync.Once

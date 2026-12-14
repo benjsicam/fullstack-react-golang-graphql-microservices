@@ -14,11 +14,11 @@ import (
 	"github.com/vikstrous/dataloadgen"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/gqlerr"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/querybuild"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 )
 
 // MaxBatchSize is the most keys one call to a microservice loads: the records of one page of a connection field. The

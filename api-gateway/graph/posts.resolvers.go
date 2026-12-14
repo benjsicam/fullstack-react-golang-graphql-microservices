@@ -3,13 +3,13 @@ package graph
 import (
 	"context"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/loaders"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/pubsub"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/querybuild"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/postpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/postpb"
 )
 
 // Posts is a page of the posts the viewer may see: published ones, and their own drafts.

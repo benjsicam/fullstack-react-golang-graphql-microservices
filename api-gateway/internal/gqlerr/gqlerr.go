@@ -17,9 +17,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/reqctx"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/reqctx"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
 
 // The extensions.code of the errors clients see.

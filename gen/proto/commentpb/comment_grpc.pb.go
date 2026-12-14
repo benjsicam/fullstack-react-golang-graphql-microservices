@@ -8,7 +8,7 @@ package commentpb
 
 import (
 	context "context"
-	commonspb "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	commonspb "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"

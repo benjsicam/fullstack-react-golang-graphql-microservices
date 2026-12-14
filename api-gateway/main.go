@@ -17,15 +17,15 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/auth"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/clients"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/config"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/mailer"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/pubsub"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/server"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/env"
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/auth"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/config"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/mailer"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/server"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 // ShutdownTimeout is how long in-flight requests have to finish once the gateway is told to stop.

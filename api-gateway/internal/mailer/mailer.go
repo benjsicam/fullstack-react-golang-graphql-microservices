@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/grpc/status"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/mailerpb"
 )
 
 // How long a mail may take to send, once the request that asked for it has been answered.

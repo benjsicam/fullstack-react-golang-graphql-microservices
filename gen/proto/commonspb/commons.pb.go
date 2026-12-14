@@ -356,7 +356,7 @@ const file_commons_proto_rawDesc = "" +
 	"\vhasNextPage\x18\x03 \x01(\bR\vhasNextPage\x12(\n" +
 	"\x0fhasPreviousPage\x18\x04 \x01(\bR\x0fhasPreviousPage\"\x1d\n" +
 	"\x05Count\x12\x14\n" +
-	"\x05count\x18\x01 \x01(\x05R\x05countBWZUgithub.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspbb\x06proto3"
+	"\x05count\x18\x01 \x01(\x05R\x05countBMZKgithub.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspbb\x06proto3"
 
 var (
 	file_commons_proto_rawDescOnce sync.Once

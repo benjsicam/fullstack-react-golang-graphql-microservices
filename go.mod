@@ -1,4 +1,4 @@
-module github.com/benjsicam/fullstack-react-golang-graphql-microservices
+module github.com/benjsicam/react-golang-graphql-microservices
 
 go 1.26.10
 

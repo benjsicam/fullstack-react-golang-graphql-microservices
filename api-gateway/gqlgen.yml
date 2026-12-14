@@ -26,16 +26,16 @@ models:
       - github.com/99designs/gqlgen/graphql.Int
   DateTime:
     model:
-      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.DateTime
+      - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.DateTime
   EmailAddress:
     model:
-      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.EmailAddress
+      - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.EmailAddress
   UnsignedInt:
     model:
-      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.UnsignedInt
+      - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.UnsignedInt
   User:
     model:
-      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.User
+      - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.User
     fields:
       posts:
         resolver: true
@@ -43,7 +43,7 @@ models:
         resolver: true
   Post:
     model:
-      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.Post
+      - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.Post
     fields:
       author:
         resolver: true
@@ -51,7 +51,7 @@ models:
         resolver: true
   Comment:
     model:
-      - github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/graph/model.Comment
+      - github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model.Comment
     fields:
       author:
         resolver: true

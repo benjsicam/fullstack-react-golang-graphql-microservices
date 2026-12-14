@@ -3,7 +3,7 @@ package store
 import (
 	"math"
 
-	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 )
 
 // Text is a text field of a row, or "" when it is NULL or absent.

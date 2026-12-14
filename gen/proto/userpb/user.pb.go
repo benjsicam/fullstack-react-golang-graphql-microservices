@@ -7,7 +7,7 @@
 package userpb
 
 import (
-	commonspb "github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commonspb"
+	commonspb "github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -400,7 +400,7 @@ const file_user_proto_rawDesc = "" +
 	"\x06update\x12\x15.user.UpdateUserInput\x1a\n" +
 	".user.User\"\x00\x12.\n" +
 	"\n" +
-	"deleteMany\x12\x0e.commons.Query\x1a\x0e.commons.Count\"\x00BTZRgithub.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpbb\x06proto3"
+	"deleteMany\x12\x0e.commons.Query\x1a\x0e.commons.Count\"\x00BJZHgithub.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpbb\x06proto3"
 
 var (
 	file_user_proto_rawDescOnce sync.Once
