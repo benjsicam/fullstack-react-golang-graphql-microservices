@@ -32,3 +32,13 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Binaries built by `make build`
+/bin/
+
+# The web app
+node_modules/
+web-app/dist/
+
+# Redis snapshots from running Redis locally
+dump.rdb

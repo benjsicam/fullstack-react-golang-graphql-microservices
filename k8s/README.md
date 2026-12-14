@@ -42,7 +42,7 @@ To apply an overlay by hand:
 ```bash
 cd k8s/overlays/dev
 for f in secrets/*.env.example; do cp "$f" "${f%.example}"; done   # then fill in the values
-kustomize edit set image api-gateway=ghcr.io/benjsicam/full-stack-react-nestjs-graphql-microservices/api-gateway:<commit sha>   # and the other images
+kustomize edit set image api-gateway=ghcr.io/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway:<commit sha>   # and the other images
 kubectl apply -k .
 ```
 
@@ -65,7 +65,7 @@ A `pgbouncer` Deployment ([PgBouncer](https://www.pgbouncer.org/) 1.26, `edoburu
 
 ```
 users-svc / posts-svc / comments-svc ──(queries)──> pgbouncer Service ──> Postgres (DB_DIRECT_HOST)
-                     └──────────(prisma migrate deploy, at startup)──────────┘
+                     └───────────────(migrations, at startup)────────────────┘
 ```
 
 * It reads the upstream address and credentials from the same `database` Secret (`DB_DIRECT_HOST`, `DB_DIRECT_PORT`, `DB_USERNAME`, `DB_PASSWORD`) and routes every database name to that server. Pool settings are in `base/pgbouncer/config.env`.
@@ -94,18 +94,18 @@ The gateway gets the most CPU because it parses and validates every GraphQL quer
 
 **Horizontal and vertical scaling split by resource.** A VPA that changes CPU and memory requests fights an HPA that scales on CPU and memory utilization, because utilization is measured against those same requests: the VPA raises the request, utilization drops, the HPA removes pods, utilization climbs, and so on. So here:
 
-* The **HPA scales on CPU only** (65-75% of the request). Request-serving Node.js work is CPU bound, and CPU tracks load closely.
-* The **VPA controls memory only** (`controlledResources: [memory]`), in `InPlaceOrRecreate` mode. Memory is a poor HPA signal for Node.js anyway, since V8 doesn't hand freed heap back, so memory-based scale-down rarely happens.
+* The **HPA scales on CPU only** (65-75% of the request). Request-serving Go work is CPU bound, and CPU tracks load closely.
+* The **VPA controls memory only** (`controlledResources: [memory]`), in `InPlaceOrRecreate` mode. Memory is a poor HPA signal for Go services anyway: the runtime keeps freed heap around for reuse and returns it lazily, so memory-based scale-down rarely happens.
 * CPU has a request and no limit, which avoids CFS throttling latency; memory has limit = request, and the VPA keeps that ratio.
-* `NODE_OPTIONS=--max-old-space-size-percentage=75` sizes the V8 heap from the container's memory limit. Without it Node picks a 259 MiB heap inside a 256 MiB container and gets OOM-killed instead of collecting garbage; with it the heap is 195 MiB and follows the VPA.
-* V8 sets its heap size at startup, so `resizePolicy` restarts the container (not the pod) on a memory resize; CPU resizes need no restart.
+* `GOMEMLIMIT` is set from the container's memory limit (`resourceFieldRef`), so the Go garbage collector works harder as the heap nears the limit instead of the container getting OOM-killed, and it follows the VPA. (`GOMAXPROCS` needs no setting: since Go 1.25 the runtime follows the container's CPU limit on its own.)
+* `GOMEMLIMIT` is read at startup, so `resizePolicy` restarts the container (not the pod) on a memory resize; CPU resizes need no restart.
 * HPA behavior scales up fast (double or +2 pods every 30 s) and down slowly (5-minute window, at most half the pods per minute).
 
 To see what the VPA would do to CPU as well without letting it act, add a second VPA with `updateMode: "Off"` and `controlledResources: [cpu]` pointing at the same Deployment, and read its recommendation.
 
 ## Hardening
 
-* Pods run as UID 1000 with a read-only root filesystem, no capabilities, no privilege escalation and the RuntimeDefault seccomp profile; namespaces enforce the `restricted` Pod Security Standard. `/tmp` is an `emptyDir`. Prisma's `migrate deploy` in the entrypoint works under these settings.
+* The Go images are distroless (a static binary, no shell): pods run as UID 65532 (`nonroot`) with a read-only root filesystem, no capabilities, no privilege escalation and the RuntimeDefault seccomp profile; namespaces enforce the `restricted` Pod Security Standard. `/tmp` is an `emptyDir`. The migrations, applied by the binary at startup, work under these settings.
 * Service account tokens are not mounted; no workload talks to the API server.
 * Probes: a startup probe (up to 2 minutes, covering migrations), then liveness (`/healthz`, or gRPC health service `liveness`, which never touches the database) and readiness (`/readyz`, or the default gRPC health service, which checks the database).
 * Rolling updates never drop below the current replica count (`maxUnavailable: 0`), a `preStop` sleep lets endpoints drain, and a PodDisruptionBudget allows one pod at a time to be evicted.

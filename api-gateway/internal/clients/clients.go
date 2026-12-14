@@ -1,0 +1,115 @@
+// Package clients connects the gateway to the microservices over gRPC: every call carries the request's id in its
+// metadata, and a deadline.
+package clients
+
+import (
+	"context"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
+
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/api-gateway/internal/config"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/mailerpb"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/postpb"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/fullstack-react-golang-graphql-microservices/internal/requestid"
+)
+
+// UserKey is the metadata key that carries the id of the user making a change, for the microservices to check
+// ownership.
+const UserKey = "user"
+
+// Clients are the gRPC clients of the microservices.
+type Clients struct {
+	Users    userpb.UsersServiceClient
+	Posts    postpb.PostsServiceClient
+	Comments commentpb.CommentsServiceClient
+	Mailer   mailerpb.MailerServiceClient
+	// The health service of each backend, by name, for the readiness probe
+	Health map[string]healthpb.HealthClient
+
+	conns []*grpc.ClientConn
+}
+
+// Dial connects to the microservices. Connections are made lazily: a backend that is down fails its calls, not the
+// gateway's startup.
+func Dial(cfg *config.Config) (*Clients, error) {
+	clients := &Clients{Health: map[string]healthpb.HealthClient{}}
+
+	backends := []struct {
+		name, target string
+		set          func(*grpc.ClientConn)
+	}{
+		{"users", cfg.UsersURL, func(c *grpc.ClientConn) { clients.Users = userpb.NewUsersServiceClient(c) }},
+		{"posts", cfg.PostsURL, func(c *grpc.ClientConn) { clients.Posts = postpb.NewPostsServiceClient(c) }},
+		{"comments", cfg.CommentsURL, func(c *grpc.ClientConn) { clients.Comments = commentpb.NewCommentsServiceClient(c) }},
+		{"mailer", cfg.MailerURL, func(c *grpc.ClientConn) { clients.Mailer = mailerpb.NewMailerServiceClient(c) }},
+	}
+
+	for _, backend := range backends {
+		target := backend.target
+		if target == "" {
+			target = "localhost:50051"
+		}
+
+		conn, err := grpc.NewClient(target,
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithChainUnaryInterceptor(RequestIDInterceptor, DeadlineInterceptor(cfg.GRPCTimeout)),
+		)
+		if err != nil {
+			clients.Close()
+
+			return nil, err
+		}
+
+		clients.conns = append(clients.conns, conn)
+		backend.set(conn)
+
+		if backend.target != "" {
+			clients.Health[backend.name] = healthpb.NewHealthClient(conn)
+		}
+	}
+
+	return clients, nil
+}
+
+// Close closes the connections.
+func (c *Clients) Close() {
+	for _, conn := range c.conns {
+		_ = conn.Close()
+	}
+}
+
+// RequestIDInterceptor sends the id of the request being handled in each call's metadata, so that the microservice
+// logs it too.
+func RequestIDInterceptor(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	if id := requestid.Get(ctx); id != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, requestid.Key, id)
+	}
+
+	return invoker(ctx, method, req, reply, cc, opts...)
+}
+
+// DeadlineInterceptor gives each call a deadline, so that a microservice that hangs fails the request with
+// DEADLINE_EXCEEDED (logged, and masked for the client) instead of keeping it open.
+func DeadlineInterceptor(timeout time.Duration) grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		if _, ok := ctx.Deadline(); !ok {
+			var cancel context.CancelFunc
+
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
+
+		return invoker(ctx, method, req, reply, cc, opts...)
+	}
+}
+
+// AsUser returns a context whose calls tell the microservice which user makes the change.
+func AsUser(ctx context.Context, userID string) context.Context {
+	return metadata.AppendToOutgoingContext(ctx, UserKey, userID)
+}

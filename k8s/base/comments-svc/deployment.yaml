@@ -1,4 +1,4 @@
-# comments-svc: CRUD over Postgres through Prisma, plus Redis cache.
+# comments-svc: CRUD over Postgres (pgx), plus Redis cache.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,9 +20,9 @@ spec:
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
-        # `node` user of the node:24-alpine image.
-        runAsUser: 1000
-        runAsGroup: 1000
+        # `nonroot` user of the distroless image.
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       topologySpreadConstraints:
@@ -59,10 +59,13 @@ spec:
             - secretRef:
                 name: entity-cache
           env:
-            # Size the V8 heap from the container's memory limit, so it follows the
-            # VerticalPodAutoscaler instead of overshooting the limit and getting OOM-killed.
-            - name: NODE_OPTIONS
-              value: --max-old-space-size-percentage=75
+            # A soft memory limit for the Go runtime: the garbage collector works harder as the
+            # heap nears the container's limit, instead of the process getting OOM-killed. It
+            # follows the VerticalPodAutoscaler, as it is read from the container's limit.
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
           resources:
             # CPU: request only. HPA scales on CPU utilization of this request, and a
             # CPU limit would only add throttling latency.
@@ -75,7 +78,7 @@ spec:
           resizePolicy:
             - resourceName: cpu
               restartPolicy: NotRequired
-            # V8 fixes its heap size at startup, so a memory resize needs a restart to take effect.
+            # GOMEMLIMIT is read at startup, so a memory resize needs a restart to take effect.
             - resourceName: memory
               restartPolicy: RestartContainer
           securityContext:
@@ -89,7 +92,7 @@ spec:
               port: 50051
               service: liveness
             periodSeconds: 2
-            # Up to 2 minutes for `prisma migrate deploy` in the entrypoint plus boot.
+            # Up to 2 minutes for the migrations, applied at startup, plus boot.
             failureThreshold: 60
           livenessProbe:
             grpc:

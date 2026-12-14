@@ -1,7 +1,7 @@
 import type { CodegenConfig } from '@graphql-codegen/cli'
 
 /**
- * Types the operations in src against the gateway's schema, which the gateway's tests keep in api-gateway/schema.graphql.
+ * Types the operations in src against the gateway's schema, api-gateway/schema.graphql, which gqlgen builds the gateway from.
  * Run `npm run codegen` after changing an operation or the schema; the output is committed, and CI checks it is current.
  */
 const config: CodegenConfig = {

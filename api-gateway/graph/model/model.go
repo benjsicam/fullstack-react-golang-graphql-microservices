@@ -1,0 +1,38 @@
+// Package model holds the GraphQL types of the gateway that are not generated: the records of the microservices and
+// the custom scalars.
+package model
+
+// User is a user as the users service returns it. The password hash is never exposed in the schema: it is only read
+// for the current-password checks.
+type User struct {
+	ID        string
+	Name      string
+	Email     EmailAddress
+	Age       *UnsignedInt
+	CreatedAt DateTime
+	UpdatedAt DateTime
+	Version   int
+}
+
+// Post is a post as the posts service returns it, with its author's id.
+type Post struct {
+	ID        string
+	Title     string
+	Body      string
+	Published bool
+	Author    string
+	CreatedAt DateTime
+	UpdatedAt DateTime
+	Version   int
+}
+
+// Comment is a comment as the comments service returns it, with the ids of its author and its post.
+type Comment struct {
+	ID        string
+	Text      string
+	Author    string
+	Post      string
+	CreatedAt DateTime
+	UpdatedAt DateTime
+	Version   int
+}

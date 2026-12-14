@@ -1,0 +1,10 @@
+# Only the Go sources go into the image builds (see Dockerfile); the web app has its own context
+**
+!go.mod
+!go.sum
+!gen/**
+!internal/**
+!microservices/**
+!api-gateway/**
+**/*_test.go
+api-gateway/e2e

@@ -113,9 +113,13 @@ func (s *Store) FindUnique(ctx context.Context, id string) (Row, error) {
 // FindFirst is the first record that matches where, with the fields of fieldNames (all when empty), from the
 // database, or nil.
 func (s *Store) FindFirst(ctx context.Context, where map[string]any, fieldNames []string) (Row, error) {
-	fields, err := s.fields(fieldNames, false)
-	if err != nil {
-		return nil, err
+	// Every field, the omitted ones included: findFirst reads the database, never the cache
+	fields := s.model.Fields
+	if len(fieldNames) > 0 {
+		var err error
+		if fields, err = s.fields(fieldNames, false); err != nil {
+			return nil, err
+		}
 	}
 
 	args := &query.Args{}
@@ -415,8 +419,21 @@ func (s *Store) cursorValues(ctx context.Context, fields []query.Field, id strin
 	}
 
 	values, err := rows.Values()
+	if err != nil {
+		return nil, false, err
+	}
 
-	return values, err == nil, err
+	// In the text form PostgreSQL infers the type of: the queries run without preparing, so the parameters have none
+	for i, value := range values {
+		switch v := value.(type) {
+		case [16]byte:
+			values[i] = uuid.UUID(v).String()
+		case time.Time:
+			values[i] = v.UTC().Format(time.RFC3339Nano)
+		}
+	}
+
+	return values, true, nil
 }
 
 // The records after the cursor's in this order: those that come after it on the first field, or tie with it on the

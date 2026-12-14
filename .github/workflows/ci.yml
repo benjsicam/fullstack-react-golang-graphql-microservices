@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Test Go services and gateway
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags e2e ./api-gateway/e2e
+
+      - name: Formatting
+        run: |
+          unformatted="$(gofmt -l api-gateway internal microservices)"
+          if [ -n "$unformatted" ]; then echo "Not gofmt-ed:"; echo "$unformatted"; exit 1; fi
+
+      # The gRPC and GraphQL code is committed: regenerating it must change nothing (run `make generate`). The
+      # generated files name the protoc version, so CI uses the one they were generated with.
+      - name: Generated code is current
+        env:
+          PROTOC_VERSION: "29.3"
+        run: |
+          curl -sSfL -o /tmp/protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip"
+          sudo unzip -q -o /tmp/protoc.zip -d /usr/local bin/protoc 'include/*'
+          make tools
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          PATH="$PATH:$(go env GOPATH)/bin" make generate
+          git diff --exit-code
+
+      - name: Build
+        run: go build ./...
+
+      - name: Unit tests
+        run: go test -race -coverprofile=coverage.out ./...
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-go
+          path: coverage.out
+          if-no-files-found: ignore
+
+  web-app:
+    name: Test web-app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      # The operations' types are generated from api-gateway/schema.graphql, which the gateway is generated from:
+      # fails when an operation no longer fits the schema, or the committed types are out of date (run `make schema`).
+      - name: GraphQL types are current
+        run: |
+          npm run codegen
+          git diff --exit-code -- src/graphql/generated
+
+      # Vitest fails the run when statements, branches, functions or lines drop below 90% (see vite.config.ts).
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-web-app
+          path: web-app/coverage/
+          if-no-files-found: ignore
+
+  docker:
+    name: Docker compose end to end
+    runs-on: ubuntu-latest
+    needs: [go, web-app]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # --wait returns only once every service with a healthcheck reports healthy,
+      # so this fails if any gRPC health check, the gateway's /readyz or the web app's /healthz check fails.
+      - name: Build and start the stack
+        run: docker compose up --build --detach --wait --wait-timeout 300
+
+      - name: Gateway readiness
+        run: curl --fail --silent --show-error http://localhost:3000/readyz
+
+      # Sign up, sign in, posts, comments, a subscription over WebSocket, pagination, limits, CSRF and CORS, through
+      # the gateway and every microservice
+      - name: End-to-end tests
+        run: make e2e
+
+      # The web app's nginx serves its pages and forwards /graphql to the gateway, on one origin
+      - name: Web app smoke test
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/healthz
+          curl --fail --silent --show-error http://localhost:8080/posts/any | grep -q '<div id="root">'
+          curl --fail --silent --show-error http://localhost:8080/graphql \
+            -H 'content-type: application/json' \
+            -d '{"query":"{ postCount }"}' \
+            | tee /dev/stderr | grep -q '"postCount"'
+
+      - name: Show service status and logs
+        if: always()
+        run: |
+          docker compose ps
+          docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down --volumes

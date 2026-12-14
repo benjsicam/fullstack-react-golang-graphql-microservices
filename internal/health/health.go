@@ -1,12 +1,15 @@
-// Package health implements the standard gRPC health checking protocol (grpc.health.v1.Health), for
-// grpc_health_probe in Docker Compose and native gRPC probes in Kubernetes.
+// Package health implements the standard gRPC health checking protocol (grpc.health.v1.Health), for the images'
+// health check in Docker Compose (Probe) and native gRPC probes in Kubernetes.
 package health
 
 import (
 	"context"
+	"net"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 )
@@ -88,4 +91,25 @@ func (s *Server) status(ctx context.Context, service string) healthpb.HealthChec
 	}
 
 	return healthpb.HealthCheckResponse_NOT_SERVING
+}
+
+// Probe asks the gRPC health service on this host (GRPC_PORT) whether the default service is serving, and returns
+// the exit code of a container health check: 0 if it is, 1 if not. The images have no shell or probe binary, so
+// `<service> healthcheck` is their Docker health check.
+func Probe(port string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	conn, err := grpc.NewClient(net.JoinHostPort("localhost", port), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return 1
+	}
+	defer conn.Close()
+
+	response, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{})
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		return 1
+	}
+
+	return 0
 }

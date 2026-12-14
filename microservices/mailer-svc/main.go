@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
@@ -15,6 +16,11 @@ import (
 )
 
 func main() {
+	// The image's health check (see health.Probe)
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(health.Probe(env.String("GRPC_PORT", "50051")))
+	}
+
 	logger := logging.New("mailer-svc")
 	slog.SetDefault(logger)
 

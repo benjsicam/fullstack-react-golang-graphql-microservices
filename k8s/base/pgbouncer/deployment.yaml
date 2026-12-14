@@ -1,6 +1,6 @@
 # PgBouncer in transaction-pooling mode between the microservices and Postgres.
 # users-svc, posts-svc and comments-svc connect here (DB_HOST=pgbouncer); only
-# `prisma migrate deploy` goes to Postgres directly (DB_DIRECT_HOST).
+# the migrations go to Postgres directly (DB_DIRECT_HOST).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

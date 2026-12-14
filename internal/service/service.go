@@ -43,10 +43,15 @@ type Definition struct {
 	Register func(server *grpc.Server, deps Dependencies)
 }
 
-// Main runs a service. With the argument "migrate", it applies the migrations and exits. Otherwise it applies them
+// Main runs a service. With the argument "healthcheck", it checks the health of the service running on this host and
+// exits 0 if it is serving (the image's health check). With "migrate", it applies the migrations and exits. Otherwise it applies them
 // first unless DB_MIGRATE=false (to run them separately, for example from a Kubernetes Job), then serves gRPC until
 // SIGTERM. A failure to start is logged at fatal, and the process exits with 1.
 func Main(definition Definition) {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(health.Probe(env.String("GRPC_PORT", "50051")))
+	}
+
 	logger := logging.New(definition.Name)
 	slog.SetDefault(logger)
 
