@@ -1,5 +1,6 @@
-// Package grpcserver runs a service's gRPC server: each call runs with its request id and is logged with its method,
-// status and duration, and every error is answered with a gRPC status (see rpcerr).
+// Package grpcserver runs a service's gRPC server: each call is traced (continuing the caller's trace, from the W3C
+// trace context in its metadata), runs with its request id, and is logged with its method, status and duration, and
+// every error is answered with a gRPC status (see rpcerr).
 package grpcserver
 
 import (
@@ -13,6 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -26,9 +31,12 @@ import (
 // UserKey is the metadata key that carries the id of the user making a change, for the services to check ownership.
 const UserKey = "user"
 
-// New is a gRPC server whose calls are logged with logger.
+// New is a gRPC server whose calls are traced, and logged with logger.
 func New(logger *slog.Logger) *grpc.Server {
 	return grpc.NewServer(
+		// Outermost, so that the span covers the interceptors and they log with its ids. Health checks are not
+		// traced: the probes call them every few seconds.
+		grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithFilter(filters.Not(filters.HealthCheck())))),
 		grpc.ChainUnaryInterceptor(unaryInterceptor(logger)),
 		grpc.ChainStreamInterceptor(streamInterceptor(logger)),
 	)
@@ -94,7 +102,10 @@ func withRequestID(ctx context.Context) context.Context {
 		id = values[0]
 	}
 
-	return requestid.With(ctx, requestid.From(id))
+	id = requestid.From(id)
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String(requestid.SpanAttribute, id))
+
+	return requestid.With(ctx, id)
 }
 
 func unaryInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {

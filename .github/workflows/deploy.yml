@@ -103,7 +103,11 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
-          build-args: ${{ matrix.package && format('PACKAGE={0}', matrix.package) || '' }}
+          # VERSION is the commit, which the Go services report as service.version in their traces (the web app's
+          # build ignores it)
+          build-args: |
+            ${{ matrix.package && format('PACKAGE={0}', matrix.package) || '' }}
+            VERSION=${{ env.SHA }}
           push: true
           tags: ${{ steps.name.outputs.tags }}
           labels: |

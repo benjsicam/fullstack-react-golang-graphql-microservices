@@ -13,6 +13,7 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/grpcserver"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/health"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/telemetry"
 )
 
 func main() {
@@ -23,6 +24,9 @@ func main() {
 
 	logger := logging.New("mailer-svc")
 	slog.SetDefault(logger)
+
+	stopTracing := telemetry.Start(context.Background(), "mailer-svc", logger)
+	defer stopTracing()
 
 	renderer, err := NewRenderer()
 	if err != nil {

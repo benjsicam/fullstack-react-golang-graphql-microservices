@@ -1,11 +1,13 @@
-// Package clients connects the gateway to the microservices over gRPC: every call carries the request's id in its
-// metadata, and a deadline.
+// Package clients connects the gateway to the microservices over gRPC: every call is a span of the request's trace,
+// and carries the trace context (W3C traceparent), the request's id in its metadata, and a deadline.
 package clients
 
 import (
 	"context"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -58,6 +60,8 @@ func Dial(cfg *config.Config) (*Clients, error) {
 
 		conn, err := grpc.NewClient(target,
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			// The readiness probe's health checks are not traced
+			grpc.WithStatsHandler(otelgrpc.NewClientHandler(otelgrpc.WithFilter(filters.Not(filters.HealthCheck())))),
 			grpc.WithChainUnaryInterceptor(RequestIDInterceptor, DeadlineInterceptor(cfg.GRPCTimeout)),
 		)
 		if err != nil {

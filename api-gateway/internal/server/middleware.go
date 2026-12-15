@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
 )
@@ -31,6 +34,9 @@ const (
 )
 
 var unloggedPaths = []string{LivenessPath, ReadinessPath}
+
+// What a span records in place of a value that must not leave the gateway.
+const redacted = "REDACTED"
 
 // Security headers, as helmet sets them by default. The only page, GraphiQL, loads its scripts from a CDN and inline,
 // so no Content-Security-Policy.
@@ -66,6 +72,15 @@ func Common(logger *slog.Logger, clientIP ClientIP) gin.HandlerFunc {
 
 		ctx := withClientIP(requestid.With(r.Context(), id), ip)
 		c.Request = r.WithContext(ctx)
+
+		// The request's span (see Tracing) takes the client's address as TRUST_PROXY says, not from any
+		// X-Forwarded-For, and never the query string: a GET's variables can hold personal data
+		span := trace.SpanFromContext(ctx)
+		span.SetAttributes(semconv.ClientAddress(ip), attribute.String(requestid.SpanAttribute, id))
+
+		if r.URL.RawQuery != "" {
+			span.SetAttributes(semconv.URLQuery(redacted))
+		}
 
 		c.Next()
 

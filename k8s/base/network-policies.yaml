@@ -91,3 +91,32 @@ spec:
       ports:
         - port: postgres
           protocol: TCP
+---
+# Every Go service of the app sends its spans to the OpenTelemetry Collector (OTLP over gRPC or HTTP).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-collector-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - api-gateway
+                  - users-svc
+                  - posts-svc
+                  - comments-svc
+                  - mailer-svc
+      ports:
+        - port: otlp-grpc
+          protocol: TCP
+        - port: otlp-http
+          protocol: TCP

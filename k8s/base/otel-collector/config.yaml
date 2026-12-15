@@ -1,0 +1,55 @@
+# The OpenTelemetry Collector between the services and the trace backend: the services send OTLP here (the
+# otel-collector Service), and the collector batches, scrubs and forwards it to OTLP_TRACES_ENDPOINT (config.env).
+# Keeping the backend out of the services means changing it, or adding tail sampling, changes no service.
+
+extensions:
+  health_check:
+    endpoint: ${env:POD_IP}:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:POD_IP}:4317
+      http:
+        endpoint: ${env:POD_IP}:4318
+
+processors:
+  # First: refuses data before the collector runs out of memory (relative to the container's limit), so that the
+  # services back off and retry
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Drops what must not be stored, whatever an instrumentation library records: the query strings of HTTP requests,
+  # where a GraphQL GET carries its variables (the gateway already redacts them; this covers any other service)
+  attributes/scrub:
+    actions:
+      - key: url.query
+        action: delete
+      - key: http.target
+        action: delete
+
+exporters:
+  otlp_grpc/backend:
+    endpoint: ${env:OTLP_TRACES_ENDPOINT}
+    tls:
+      insecure: ${env:OTLP_TRACES_INSECURE}
+    # Retries, and a bounded queue that batches the spans, ride out a backend outage without holding up the services
+    retry_on_failure:
+      enabled: true
+    sending_queue:
+      enabled: true
+      batch: {}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/scrub]
+      exporters: [otlp_grpc/backend]
+  telemetry:
+    logs:
+      level: info
+      encoding: json

@@ -1,0 +1,51 @@
+# The OpenTelemetry Collector of the Docker Compose stack: every service sends its spans here over OTLP, and the
+# collector forwards them to Jaeger (http://localhost:16686). To send them somewhere else, such as a vendor's OTLP
+# endpoint, change the exporter; the services do not change.
+
+extensions:
+  # GET :13133/ answers 200 once the collector is ready
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # First: refuses data before the collector runs out of memory, so that the services back off and retry
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Drops what must not be stored, whatever an instrumentation library records: the query strings of HTTP requests,
+  # where a GraphQL GET carries its variables (the gateway already redacts them; this covers any other service)
+  attributes/scrub:
+    actions:
+      - key: url.query
+        action: delete
+      - key: http.target
+        action: delete
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+    # Batches spans in the exporter's queue (the batch processor is deprecated)
+    sending_queue:
+      batch: {}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/scrub]
+      exporters: [otlp_grpc/jaeger]
+  telemetry:
+    logs:
+      level: info

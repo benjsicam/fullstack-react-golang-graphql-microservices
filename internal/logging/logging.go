@@ -1,5 +1,7 @@
 // Package logging writes structured logs: one JSON object per line on stdout, for Docker or the cluster's log
-// collector, with the level as a word, an ISO timestamp, the service's name, the host and the request id.
+// collector, with the level as a word, an ISO timestamp, the service's name, the host, the request id and, when the
+// request is traced, its trace and span ids (trace_id, span_id and trace_flags, as OpenTelemetry names them in logs
+// that are not OTLP), which link each line to its trace.
 package logging
 
 import (
@@ -8,7 +10,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
+	"sync"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/env"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/requestid"
@@ -95,11 +101,34 @@ func Err(err error) slog.Attr {
 	return slog.Group("err", "message", err.Error(), "type", typeName(err))
 }
 
-// Fatal logs an error the process cannot recover from and exits with 1, so that the orchestrator restarts the service
-// and the reason is in its logs.
+// Fatal logs an error the process cannot recover from, runs the functions registered with BeforeFatalExit, and exits
+// with 1, so that the orchestrator restarts the service and the reason is in its logs.
 func Fatal(logger *slog.Logger, message string, err error) {
 	logger.Log(context.Background(), LevelFatal, message, Err(err))
+
+	fatalMu.Lock()
+	hooks := slices.Clone(beforeFatalExit)
+	fatalMu.Unlock()
+
+	for _, hook := range hooks {
+		hook()
+	}
+
 	os.Exit(1)
+}
+
+var (
+	fatalMu         sync.Mutex
+	beforeFatalExit []func()
+)
+
+// BeforeFatalExit registers a function for Fatal to run before the process exits, which skips deferred calls: to
+// flush what is buffered, such as the spans of the failed startup.
+func BeforeFatalExit(hook func()) {
+	fatalMu.Lock()
+	defer fatalMu.Unlock()
+
+	beforeFatalExit = append(beforeFatalExit, hook)
 }
 
 func typeName(err error) string {
@@ -136,14 +165,27 @@ func levelName(level slog.Level) string {
 	}
 }
 
-// contextHandler adds the id of the request being handled to every line logged with its context.
+// contextHandler adds the id of the request being handled, and the ids of its trace and span, to every line logged
+// with its context.
 type contextHandler struct {
 	slog.Handler
 }
 
 func (h *contextHandler) Handle(ctx context.Context, record slog.Record) error {
+	if ctx == nil {
+		return h.Handler.Handle(ctx, record)
+	}
+
 	if id := requestid.Get(ctx); id != "" {
 		record.AddAttrs(slog.String("requestId", id))
+	}
+
+	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
+		record.AddAttrs(
+			slog.String("trace_id", span.TraceID().String()),
+			slog.String("span_id", span.SpanID().String()),
+			slog.String("trace_flags", span.TraceFlags().String()),
+		)
 	}
 
 	return h.Handler.Handle(ctx, record)

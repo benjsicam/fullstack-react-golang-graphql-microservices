@@ -18,6 +18,7 @@ import (
 
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/telemetry"
 )
 
 // DefaultTTL is how long a record stays cached, unless CACHE_TTL_SECONDS says otherwise.
@@ -71,6 +72,10 @@ func New(options Options, logger *slog.Logger) *Cache {
 		WriteTimeout: 500 * time.Millisecond,
 		MaxRetries:   1,
 	})
+
+	if err := telemetry.InstrumentRedis(client); err != nil {
+		logger.Warn("Redis commands not traced", logging.Err(err))
+	}
 
 	return NewWithClient(client, options.Service, options.TTL, logger)
 }

@@ -20,3 +20,10 @@ resources:
   - comments-svc
   - mailer-svc
   - pgbouncer
+  - otel-collector
+
+# The OpenTelemetry settings that every Go service reads (envFrom), apart from its own configuration
+configMapGenerator:
+  - name: telemetry
+    envs:
+      - telemetry.env

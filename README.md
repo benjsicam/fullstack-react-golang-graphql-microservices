@@ -8,7 +8,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 - **GraphQL API gateway**: a schema-first API built with [gqlgen](https://gqlgen.com/), with subscriptions over WebSocket, DataLoader-style batching, Prisma-style filtering and sorting, and Relay-style pagination.
 - **gRPC microservices**: users, posts, comments and mail, each a Go gRPC server with its own PostgreSQL database and [Protocol Buffers](https://protobuf.dev/) contracts.
 - **Security**: HTTP-only cookie auth with rotating refresh tokens, CSRF and CORS protection, Redis-backed rate limits, operation limits and error masking.
-- **Operations**: structured JSON logs with request ids across services, gRPC and HTTP health checks, PgBouncer connection pooling and a Redis read cache.
+- **Operations**: distributed tracing with [OpenTelemetry](https://opentelemetry.io/) from the gateway through every microservice, its database and Redis, structured JSON logs with request and trace ids across services, gRPC and HTTP health checks, PgBouncer connection pooling and a Redis read cache.
 - **Delivery**: Go unit tests and an end-to-end suite, [Vitest](https://vitest.dev/) for the web app, [GitHub Actions](https://github.com/features/actions) CI, Docker Compose for local runs, and [Kustomize](https://kustomize.io/) manifests deployed to dev, staging and prod.
 
 ## Tech Stack
@@ -20,6 +20,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 | Microservices | Go, [grpc-go](https://github.com/grpc/grpc-go), Protocol Buffers, [pgx](https://github.com/jackc/pgx), [go-redis](https://github.com/redis/go-redis), `html/template` and [go-mail](https://github.com/wneessen/go-mail) (mail) |
 | Data | [PostgreSQL](https://www.postgresql.org/), [PgBouncer](https://www.pgbouncer.org/), [Redis](https://redis.io/) |
 | Tooling | Go 1.26, `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc`, `log/slog`, TypeScript, ESLint, Vitest, GNU Make |
+| Observability | `log/slog`, [OpenTelemetry](https://opentelemetry.io/docs/languages/go/) (SDK, OTLP, `otelgin`, `otelgrpc`, `otelpgx`, `redisotel`), the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), [Jaeger](https://www.jaegertracing.io/) |
 | Delivery | Docker (distroless images), Docker Compose, [Mailpit](https://mailpit.axllent.org), GitHub Actions, GitHub Container Registry, Kubernetes with Kustomize |
 
 ## Contents
@@ -29,6 +30,7 @@ A full-stack blogging app in one [monorepo](https://monorepo.tools/): a [React](
 - [Architecture](#architecture)
 - [Layers](#layers)
 - [Logging and Errors](#logging-and-errors)
+- [Distributed Tracing](#distributed-tracing)
 - [Health Checks](#health-checks)
 - [Testing](#testing)
 - [Deployment](#deployment)
@@ -53,6 +55,8 @@ Install the following on your machine:
 2. Once it is done, the web app runs on [http://localhost:8080](http://localhost:8080), the GraphQL API on [http://localhost:3000](http://localhost:3000) and GraphiQL on [http://localhost:3000/graphiql](http://localhost:3000/graphiql). Subscriptions use the `graphql-ws` protocol on the same endpoint. Sample operations to paste into GraphiQL are in [`api-gateway/graph/examples.graphql`](api-gateway/graph/examples.graphql).
 
    Mailpit catches every email the app sends: read them on [http://localhost:8025](http://localhost:8025). Password reset links lead to the web app.
+
+   Jaeger shows the trace of every request, from the gateway through the microservices: [http://localhost:16686](http://localhost:16686) (see [Distributed Tracing](#distributed-tracing)).
 
 3. To work on the web app with hot reload, keep the stack running and run `make web-dev`: the Vite dev server on [http://localhost:5173](http://localhost:5173) forwards `/graphql` to the gateway on port 3000 (or `GATEWAY_URL`). The gateway's `PASSWORD_RESET_URL` still points at port 8080.
 
@@ -91,12 +95,14 @@ The root `Makefile` holds the project-wide tasks. Run `make help` to list them.
 .
 ├── _proto/                  # Shared .proto files: the gRPC contracts
 ├── gen/proto/               # Go code generated from them (`make proto`), committed
-├── internal/                # Libraries the services share: config, logging, gRPC server, health, database and
-│                            # migrations, Prisma-style query translation, record store and Redis read cache
+├── internal/                # Libraries the services share: config, logging, tracing (telemetry), gRPC server,
+│                            # health, database and migrations, Prisma-style query translation, record store and
+│                            # Redis read cache
 ├── api-gateway/             # GraphQL API gateway
 │   ├── schema.graphql       # The schema, which gqlgen generates the gateway's code from (`make gqlgen`)
 │   ├── graph/               # Resolvers, models and the generated executor
-│   ├── internal/            # Auth, gRPC clients, loaders, pub/sub, mailer, limits and the HTTP server
+│   ├── internal/            # Auth, gRPC clients, loaders, pub/sub, mailer, limits, GraphQL tracing and the HTTP
+│                            # server
 │   └── e2e/                 # End-to-end suite against a running stack
 ├── microservices/
 │   ├── users-svc/           # Users and authentication data (PostgreSQL)
@@ -105,6 +111,7 @@ The root `Makefile` holds the project-wide tasks. Run `make help` to list them.
 │   └── mailer-svc/          # Renders and sends account emails over SMTP
 ├── web-app/                 # React + Vite single-page app, served by nginx
 ├── k8s/                     # Kustomize base and dev, staging and prod overlays
+├── otel-collector/          # The OpenTelemetry Collector's configuration in Docker Compose
 ├── docs/                    # Diagrams and the generated gRPC API docs
 ├── .github/workflows/       # CI, Kubernetes manifest checks and deployment
 ├── go.mod                   # One Go module for the gateway, the microservices and the shared code
@@ -277,12 +284,59 @@ Every service logs with Go's [`log/slog`](https://pkg.go.dev/log/slog): one JSON
 | `APP_ENV` | `production`, `development` or `test` | `production` in the images |
 | `GRPC_TIMEOUT_MS` (gateway) | Deadline of each call to a microservice, in milliseconds | `10000` |
 
+- **Trace ids**: a line logged while handling a traced request also has its `trace_id`, `span_id` and `trace_flags` (the names OpenTelemetry gives them in logs), so a log line leads to its trace, and a trace to every line of its request, in every service (see [Distributed Tracing](#distributed-tracing)).
 - **Request ids**: the gateway takes the id from an `X-Request-Id` header (from a proxy in front of it, or the client) when it is usable (up to 128 letters, digits and `._:-`), or makes one, and answers it in the `X-Request-Id` response header. It sends it to the microservices in the `x-request-id` gRPC metadata of every call, so every log line of a request, in every service, carries the same `requestId`. Each subscription operation over WebSocket gets one of its own.
 - **Gateway**: one line per HTTP request once it is answered (method, path without the query string, client address, user agent, status, duration), at `warn` for 4xx and `error` for 5xx; the health probes are not logged. Failed logins (with a hash of the email, never the email), exceeded rate limits (`rateLimit`, `limit`, `windowMs`), reused refresh tokens and failed readiness checks are logged as warnings.
 - **Microservices**: one line per gRPC call (method, status, duration), at `debug` for health checks. Requests and responses are never logged, since they hold personal data.
 - **Redaction**: passwords, tokens, cookies and authorization headers are replaced with `[Redacted]` wherever they appear in a logged object.
 - **Errors**: the microservices answer every error with a gRPC status: query mistakes are `INVALID_ARGUMENT`, and database errors get their own (a missing record `NOT_FOUND`, a duplicate `ALREADY_EXISTS`, a missing related record `FAILED_PRECONDITION`, a write conflict `ABORTED`, an unreachable or overloaded database `UNAVAILABLE`); anything else is `INTERNAL`. Their messages are the services' own, never the database's. The caller's mistakes are logged as warnings, anything else as errors with the stack. The gateway shows the client errors to the client (`BAD_USER_INPUT`, `NOT_FOUND`, `FORBIDDEN`, `CONFLICT`) and masks anything else (see [Security](#security)), logging the original error with its stack and the GraphQL path. A microservice that is down or times out is never mistaken for a wrong password or an invalid token.
 - **Crashes**: a panic in a resolver or an RPC handler is recovered, logged and answered as an internal error; a failure to start is logged at `fatal`, and the process exits with status 1 for Docker or Kubernetes to restart it. On `SIGTERM` the services close their servers and connections before exiting.
+
+## Distributed Tracing
+
+Every request is traced with [OpenTelemetry](https://opentelemetry.io/), from the gateway through each microservice it calls, down to their SQL queries and Redis commands. The services export their spans over OTLP to an [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/), which forwards them to a trace backend: [Jaeger](https://www.jaegertracing.io/) in Docker Compose, on [http://localhost:16686](http://localhost:16686).
+
+A trace of a GraphQL request looks like this:
+
+```text
+api-gateway   POST /                                   HTTP server span (otelgin)
+api-gateway     query PostFeed                         the GraphQL operation (graphql.operation.type and .name)
+api-gateway       Query.posts                          a field with a resolver of its own
+api-gateway         post.PostsService/findMany         gRPC client span (otelgrpc)
+posts-svc             post.PostsService/findMany       gRPC server span, in the gateway's trace
+posts-svc               SELECT                         SQL query (otelpgx), with placeholders, never the values
+api-gateway       Post.author ...
+api-gateway         user.UsersService/findMany         one batched call for every author (the loaders)
+users-svc             user.UsersService/findMany
+users-svc               mget                           Redis read cache (redisotel), without keys or values
+```
+
+What is traced, and how:
+
+- **Context propagation**: [W3C Trace Context](https://www.w3.org/TR/trace-context/) and Baggage, in the gRPC metadata of every call. The gateway is the edge of the system, so it starts a new trace for every request and ignores a client's `traceparent`: a client must not choose the trace ids or force sampling. Behind a proxy that traces and sets `traceparent` itself, set `TRUST_TRACE_CONTEXT=true` on the gateway to continue its traces.
+- **Gateway**: a server span for each HTTP request (not for the health probes), a span for each GraphQL operation, named `<type> <name>` as the [GraphQL semantic conventions](https://opentelemetry.io/docs/specs/semconv/graphql/graphql-spans/) say, and one for each field that has a resolver of its own. Errors mark the operation and field spans. The loaders batch the calls of sibling fields into one, which runs in the trace under the field that asked first. Each operation over a WebSocket is a trace of its own (the connection is not traced, as it lasts as long as the browser keeps it); a subscription's trace is its start, then the calls it makes to deliver each event.
+- **Subscription events**: an event that a mutation publishes carries the mutation's trace context through Redis, so the mutation's trace shows its delivery on every gateway replica (a `process <topic>` consumer span, linked to the subscriber's trace).
+- **Mail**: the gateway sends mail after answering, so the `mailer.MailerService/send` call and mailer-svc's `smtp send` span end after the request's span, in the same trace.
+- **Microservices**: a server span for each gRPC call (not for health checks), its SQL queries and its Redis commands. The interceptors log with the call's trace id.
+- **Sensitive data**: no span records an operation's document, variables or error messages (only their codes and paths), SQL parameters, Redis arguments, a mail's recipient or the query string of a request (the gateway replaces it with `REDACTED`, and the collector drops `url.query` from any span). The client's address is the one `TRUST_PROXY` says, and the request's id is `request.id`, which leads from an `X-Request-Id` to its trace.
+- **Resource**: each service reports `service.name`, `service.version` (the commit the image was built from, the `VERSION` build argument), `service.instance.id`, `deployment.environment.name` (`APP_ENV`, overridden by `OTEL_RESOURCE_ATTRIBUTES`), the host and the Go runtime, and in Kubernetes its pod, node, deployment and namespace.
+
+The services are configured with the standard [OpenTelemetry environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/):
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send the spans: the collector (`http://otel-collector:4317` in Docker Compose and Kubernetes) | unset: nothing is exported |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `grpc` or `http/protobuf` | `http/protobuf` |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Which traces to keep. With `parentbased_traceidratio` and a ratio, the gateway keeps that share of the requests and the microservices follow its decision, so that a trace is kept whole or not at all | `parentbased_always_on` |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | Override the service's name, add or override resource attributes | |
+| `OTEL_PROPAGATORS` | The propagators | `tracecontext,baggage` |
+| `OTEL_BSP_*` | How spans are batched before export | 5 s, 512 spans a batch |
+| `OTEL_SDK_DISABLED=true`, or `OTEL_TRACES_EXPORTER=none` | No tracing | |
+| `TRUST_TRACE_CONTEXT` (gateway) | Continue the trace a request's `traceparent` names | `false` |
+
+Unlike the specification's default, a service without an OTLP endpoint exports nothing (set `OTEL_TRACES_EXPORTER=otlp` to export to the SDK's default endpoint on `localhost`), so unit tests and local runs need no collector. It still passes on the trace context of its callers. A collector or backend that is down never fails a request: the spans are dropped, and the SDK logs why. On `SIGTERM`, each service flushes its last spans before it exits.
+
+Docker Compose keeps every trace and sends them within a second (`OTEL_BSP_SCHEDULE_DELAY=1000`). In Kubernetes, the services send to a collector in their namespace (`k8s/base/otel-collector`), which forwards to the backend each overlay names: the dev overlay runs Jaeger in memory (`k8s/addons/jaeger`; `kubectl -n dev port-forward svc/jaeger 16686`), staging and prod point at a lasting backend (Grafana Tempo, Jaeger with storage, or a vendor's OTLP endpoint) through `OTLP_TRACES_ENDPOINT`. Dev keeps every trace, staging half and prod one in ten (`OTEL_TRACES_SAMPLER_ARG`). To keep every failed or slow trace while sampling the rest, run tail sampling in the collector instead (it needs the load-balancing exporter in front of it, so that each trace reaches one collector).
 
 ## Health Checks
 
@@ -303,9 +357,9 @@ The Go code has unit tests, run with the race detector:
 make test        # or: go test -race ./...
 ```
 
-They cover the translation of Prisma-style `where` and `orderBy` inputs into SQL and the cursors (`internal/query`), the operation limits against every sample operation in [`api-gateway/graph/examples.graphql`](api-gateway/graph/examples.graphql) and the schema (`api-gateway/internal/limits`), the HTTP layer of the gateway (CSRF prevention, CORS, the body limit, `TRUST_PROXY`, security headers and request ids, introspection in production), passwords and tokens (`api-gateway/internal/auth`), and every mail template and the mailer's input checks (`microservices/mailer-svc`).
+They cover the translation of Prisma-style `where` and `orderBy` inputs into SQL and the cursors (`internal/query`), the operation limits against every sample operation in [`api-gateway/graph/examples.graphql`](api-gateway/graph/examples.graphql) and the schema (`api-gateway/internal/limits`), the HTTP layer of the gateway (CSRF prevention, CORS, the body limit, `TRUST_PROXY`, security headers and request ids, introspection in production), passwords and tokens (`api-gateway/internal/auth`), every mail template and the mailer's input checks (`microservices/mailer-svc`), and the tracing: the OpenTelemetry setup (`internal/telemetry`), trace ids in the logs, the GraphQL spans (`api-gateway/internal/gqltrace`), the trace context of subscription events, and that the gateway starts its own traces and keeps query strings out of them.
 
-The end-to-end suite ([`api-gateway/e2e`](api-gateway/e2e/e2e_test.go)) runs against a running stack, through the gateway and every microservice, PostgreSQL, PgBouncer and Redis: signup, login, refresh, logout, profile and password changes, account deletion, posts and comments with their authors and nested connections (through the loaders), ownership checks, unpublishing, draft privacy (visitors, other users and the author), cursor pagination both ways, concurrent signups with one email, a `commentAdded` subscription over WebSocket, the health endpoints, CSRF, security headers, the body limit and the operation limits.
+The end-to-end suite ([`api-gateway/e2e`](api-gateway/e2e/e2e_test.go)) runs against a running stack, through the gateway and every microservice, PostgreSQL, PgBouncer and Redis: signup, login, refresh, logout, profile and password changes, account deletion, posts and comments with their authors and nested connections (through the loaders), ownership checks, unpublishing, draft privacy (visitors, other users and the author), cursor pagination both ways, concurrent signups with one email, a `commentAdded` subscription over WebSocket, the health endpoints, CSRF, security headers, the body limit and the operation limits. With `JAEGER_URL` (`http://localhost:16686` by default; empty skips them), it also checks that every service's spans reach Jaeger and that a request's trace goes from the gateway into the microservice it calls.
 
 ```bash
 make docker-start   # in another terminal, or with the stack running some other way
