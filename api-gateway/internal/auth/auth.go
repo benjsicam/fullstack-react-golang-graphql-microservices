@@ -17,13 +17,11 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
 )
 
-// The cookies that carry the tokens, and how long browsers keep them.
+// The cookies that carry the tokens.
 const (
 	AccessTokenCookie  = "access-token"
 	RefreshTokenCookie = "refresh-token"
 	CookiePath         = "/"
-	accessCookieTTL    = 30 * time.Minute
-	refreshCookieTTL   = 48 * time.Hour
 )
 
 // Session is what a valid refresh token identifies: its account, its session (fam claim), itself (jti claim) and the
@@ -72,8 +70,8 @@ func New(options Options, client redis.UniversalClient, users userpb.UsersServic
 		Passwords:      &Passwords{},
 		RateLimiter:    &RateLimiter{redis: client, logger: logger},
 		PasswordResets: &PasswordResets{redis: client, url: options.PasswordResetURL},
-		access:         NewSigner(options.AccessSecret, options.Issuer, options.Audience),
-		refresh:        NewSigner(options.RefreshSecret, options.Issuer, options.Audience),
+		access:         NewSigner(options.AccessSecret, options.Issuer, options.Audience, AccessTokenTTL),
+		refresh:        NewSigner(options.RefreshSecret, options.Issuer, options.Audience, RefreshTokenTTL),
 		versions:       &TokenVersions{redis: client},
 		sessions:       &RefreshSessions{redis: client},
 		users:          users,
@@ -241,15 +239,15 @@ func (a *Auth) signAccessToken(user *model.User, version int) (string, error) {
 
 func (a *Auth) signRefreshToken(user *model.User, session string, version int) (string, string, time.Time, error) {
 	tokenID := newID()
-	token, expires, err := a.refresh.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: user.ID, ID: tokenID}, User: string(user.Email), Family: session, Version: version})
+	token, expires, err := a.refresh.Sign(Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: user.ID, ID: tokenID}, Family: session, Version: version})
 
 	return token, tokenID, expires, err
 }
 
 // SetCookies sets the auth cookies on the response.
 func (a *Auth) SetCookies(ctx context.Context, tokens Tokens) {
-	a.setCookie(ctx, AccessTokenCookie, tokens.AccessToken, accessCookieTTL)
-	a.setCookie(ctx, RefreshTokenCookie, tokens.RefreshToken, refreshCookieTTL)
+	a.setCookie(ctx, AccessTokenCookie, tokens.AccessToken, AccessTokenTTL)
+	a.setCookie(ctx, RefreshTokenCookie, tokens.RefreshToken, RefreshTokenTTL)
 }
 
 // ClearCookies clears the auth cookies.
