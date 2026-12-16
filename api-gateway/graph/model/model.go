@@ -26,13 +26,16 @@ type Post struct {
 	Version   int
 }
 
-// Comment is a comment as the comments service returns it, with the ids of its author and its post.
+// Comment is a comment as the comments service returns it, with the ids of its author and its post. PostDraft and
+// PostAuthor, which the schema leaves out, tell who may read it: the comments of a draft are its author's alone.
 type Comment struct {
-	ID        string
-	Text      string
-	Author    string
-	Post      string
-	CreatedAt DateTime
-	UpdatedAt DateTime
-	Version   int
+	ID         string
+	Text       string
+	Author     string
+	Post       string
+	CreatedAt  DateTime
+	UpdatedAt  DateTime
+	Version    int
+	PostDraft  bool
+	PostAuthor string
 }
