@@ -255,10 +255,11 @@ func (r *mutationResolver) DeleteAccount(ctx context.Context) (*model.DeleteAcco
 		return nil, err
 	}
 
-	// The account is gone by then: the cookies are cleared, and its sessions revoked, whatever happens
+	// The account is gone by then: the cookies are cleared, and its sessions revoked, whatever happens, even when the
+	// client has gone
 	r.Auth.ClearCookies(ctx)
 
-	if err := r.Auth.RevokeSessions(ctx, user.ID); err != nil {
+	if err := r.Auth.RevokeSessions(context.WithoutCancel(ctx), user.ID); err != nil {
 		r.Logger.ErrorContext(ctx, "Failed to revoke the sessions of a deleted account", logging.Err(err))
 	}
 

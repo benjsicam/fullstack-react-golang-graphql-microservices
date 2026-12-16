@@ -37,6 +37,16 @@ type fakePosts struct {
 	drafts    int32
 	updated   *postpb.Post
 	updateErr error
+	// deleted runs once a post is deleted, as when the client goes away then
+	deleted func()
+}
+
+func (f *fakePosts) DeleteMany(context.Context, *commonspb.Query, ...grpc.CallOption) (*commonspb.Count, error) {
+	if f.deleted != nil {
+		f.deleted()
+	}
+
+	return &commonspb.Count{Count: 1}, nil
 }
 
 func (f *fakePosts) FindUnique(context.Context, *commonspb.Id, ...grpc.CallOption) (*postpb.Post, error) {
@@ -66,7 +76,11 @@ func (f *fakeComments) SetPostVisibility(_ context.Context, in *commentpb.PostVi
 	return &commonspb.Count{}, f.visibilityErr
 }
 
-func (f *fakeComments) DeleteMany(_ context.Context, in *commonspb.Query, _ ...grpc.CallOption) (*commonspb.Count, error) {
+func (f *fakeComments) DeleteMany(ctx context.Context, in *commonspb.Query, _ ...grpc.CallOption) (*commonspb.Count, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+
 	f.calls.add("deleteMany %s", in.GetWhere())
 
 	return &commonspb.Count{Count: 1}, nil
@@ -332,6 +346,21 @@ func TestUpdatePostHidesTheCommentsAgainOnceThePostIsADraft(t *testing.T) {
 
 	// Again after the change: a comment created meanwhile, by someone who found the post published, is hidden too
 	want := calls{"setPostVisibility draft=true", "update", "setPostVisibility draft=true"}
+	if !slices.Equal(*f.calls, want) {
+		t.Fatalf("calls = %q, want %q", *f.calls, want)
+	}
+}
+
+func TestDeletePostDeletesItsCommentsEvenWhenTheClientHasGone(t *testing.T) {
+	f := newFixture(t)
+	ctx, leave := context.WithCancel(t.Context())
+	f.posts.deleted = leave
+
+	if _, err := f.resolver.deletePost(ctx, author, "p1"); err != nil {
+		t.Fatalf("deletePost error = %v, want none", err)
+	}
+
+	want := calls{"deleteMany " + querybuild.Encode(map[string]any{"post": "p1"})}
 	if !slices.Equal(*f.calls, want) {
 		t.Fatalf("calls = %q, want %q", *f.calls, want)
 	}

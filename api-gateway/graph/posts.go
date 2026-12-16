@@ -102,3 +102,22 @@ func (r *Resolver) showCommentsAgain(ctx context.Context, post, author string) {
 		r.Logger.ErrorContext(ctx, "Failed to show again the comments of a post that stayed published", logging.Err(err), slog.String("postId", post))
 	}
 }
+
+// deletePost is DeletePost for a signed-in user: the post, then its comments.
+func (r *Resolver) deletePost(ctx context.Context, user *model.User, id string) (*model.DeletePostPayload, error) {
+	count, err := r.Clients.Posts.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": id, "author": user.ID})})
+	if err != nil {
+		return nil, err
+	}
+
+	// Its comments go with it, even when the client has gone. The post is gone by then: a failure here is logged, not
+	// answered as one that the client would retry, finding no post
+	if count.GetCount() > 0 {
+		where := querybuild.Encode(map[string]any{"post": id})
+		if _, err := r.Clients.Comments.DeleteMany(context.WithoutCancel(ctx), &commonspb.Query{Where: where}); err != nil {
+			r.Logger.ErrorContext(ctx, "Failed to delete the comments of a deleted post", logging.Err(err), slog.String("postId", id))
+		}
+	}
+
+	return &model.DeletePostPayload{Count: ptr(int(count.GetCount()))}, nil
+}

@@ -2,7 +2,6 @@ package graph
 
 import (
 	"context"
-	"log/slog"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
@@ -10,7 +9,6 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/postpb"
-	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 // Posts is a page of the posts the viewer may see: published ones, and their own drafts.
@@ -124,20 +122,7 @@ func (r *mutationResolver) DeletePost(ctx context.Context, id string) (*model.De
 		return nil, err
 	}
 
-	count, err := r.Clients.Posts.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": id, "author": user.ID})})
-	if err != nil {
-		return nil, err
-	}
-
-	// The post is gone by then: a failure here is logged, not answered as one that the client would retry, finding no
-	// post
-	if count.GetCount() > 0 {
-		if _, err := r.Clients.Comments.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"post": id})}); err != nil {
-			r.Logger.ErrorContext(ctx, "Failed to delete the comments of a deleted post", logging.Err(err), slog.String("postId", id))
-		}
-	}
-
-	return &model.DeletePostPayload{Count: ptr(int(count.GetCount()))}, nil
+	return r.deletePost(ctx, user, id)
 }
 
 // PostAdded announces the posts published from now on.
