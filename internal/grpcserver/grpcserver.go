@@ -54,7 +54,7 @@ func User(ctx context.Context) string {
 // Serve serves on GRPC_HOST:GRPC_PORT until SIGTERM or SIGINT, then stops taking calls, lets the calls in flight
 // finish (for up to 20 seconds) and returns.
 func Serve(server *grpc.Server, address string, logger *slog.Logger) error {
-	listener, err := net.Listen("tcp", address)
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", address)
 	if err != nil {
 		return err
 	}

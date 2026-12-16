@@ -13,15 +13,15 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/internal/rpcerr"
 )
 
-type sent struct{ to, subject, html string }
+type sent struct{ to, subject, html, text string }
 
 type fakeSender struct {
 	mails []sent
 	err   error
 }
 
-func (f *fakeSender) Send(_ context.Context, to, subject, html string) error {
-	f.mails = append(f.mails, sent{to, subject, html})
+func (f *fakeSender) Send(_ context.Context, to string, mail Rendered) error {
+	f.mails = append(f.mails, sent{to, mail.Subject, mail.HTML, mail.Text})
 
 	return f.err
 }
@@ -69,6 +69,10 @@ func TestEveryTemplateRenders(t *testing.T) {
 
 		if strings.Contains(mail.html, "{{") || !strings.Contains(mail.html, "</html>") {
 			t.Errorf("%s: not rendered", mail.subject)
+		}
+
+		if !strings.Contains(mail.text, "Hi Jane,") || strings.Contains(mail.text, "{{") || strings.Contains(mail.text, "<p>") {
+			t.Errorf("%s: no plain text alternative: %q", mail.subject, mail.text)
 		}
 	}
 }

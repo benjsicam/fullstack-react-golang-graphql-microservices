@@ -275,6 +275,80 @@ func (s *Store) DeleteMany(ctx context.Context, where map[string]any) (int, erro
 	}
 }
 
+// UpdateMany sets data (of the writable fields) on the records that match where (required), and uncaches them. Unlike
+// Update, it leaves version and updated_at alone: it is for what a service keeps about another service's records (the
+// visibility of a comment's post), not a change of the records themselves. In batches of DeleteBatchSize, by id, each
+// uncaching exactly the records it changes; it returns how many records matched, the count so far on an error.
+func (s *Store) UpdateMany(ctx context.Context, where, data map[string]any) (int, error) {
+	if err := query.RequireWhere(where); err != nil {
+		return 0, err
+	}
+
+	updateArgs := &query.Args{}
+	assignments := []string{}
+
+	for _, name := range s.writable {
+		if value, ok := data[name]; ok {
+			field, _ := s.model.Field(name)
+			assignments = append(assignments, query.Ident(field.Column)+" = "+updateArgs.Add(value))
+		}
+	}
+
+	if len(assignments) == 0 {
+		return 0, rpcerr.Invalid(rpcerr.InvalidData)
+	}
+
+	idField, _ := s.model.Field("id")
+	updated := 0
+	after := ""
+
+	for {
+		args := &query.Args{}
+
+		condition, err := s.model.Where(args, where)
+		if err != nil {
+			return updated, err
+		}
+
+		if after != "" {
+			condition += " AND id > " + args.Add(after) + "::uuid"
+		}
+
+		sql := fmt.Sprintf("SELECT id FROM %s WHERE %s ORDER BY id LIMIT %d", s.model.QualifiedTable(), condition, DeleteBatchSize)
+
+		rows, err := s.query(ctx, []query.Field{idField}, sql, args.Values...)
+		if err != nil || len(rows) == 0 {
+			return updated, err
+		}
+
+		ids := make([]string, len(rows))
+		for i, row := range rows {
+			ids[i], _ = row["id"].(string)
+		}
+
+		count, err := entitycache.Write(ctx, s.cache, s.entity, ids, func(ctx context.Context) (int64, error) {
+			values := slices.Clone(updateArgs.Values)
+			batch := &query.Args{Values: values}
+			update := fmt.Sprintf("UPDATE %s SET %s WHERE id = ANY(%s::uuid[])", s.model.QualifiedTable(), strings.Join(assignments, ", "), batch.Add(ids))
+
+			tag, err := s.db.Exec(ctx, update, batch.Values...)
+
+			return tag.RowsAffected(), err
+		})
+		if err != nil {
+			return updated, err
+		}
+
+		updated += int(count)
+
+		if len(ids) < DeleteBatchSize {
+			return updated, nil
+		}
+
+		after = ids[len(ids)-1]
+	}
+}
+
 // IsHealthy is whether the database answers.
 func IsHealthy(ctx context.Context, db *pgxpool.Pool) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

@@ -6,6 +6,9 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 // Drafts are private: a visitor sees only published posts, and a signed-in user sees published posts and their own
@@ -33,6 +36,25 @@ func visibleTo(user *model.User) map[string]any {
 	}
 
 	return map[string]any{"OR": []any{map[string]any{"published": true}, map[string]any{"author": user.ID}}}
+}
+
+// visibleComments is the condition, ANDed with the client's where, that leaves out the comments the viewer may not
+// see: those of another user's draft.
+func (r *Resolver) visibleComments(ctx context.Context) (map[string]any, error) {
+	user, err := r.viewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return commentsVisibleTo(user), nil
+}
+
+func commentsVisibleTo(user *model.User) map[string]any {
+	if user == nil {
+		return map[string]any{"postDraft": false}
+	}
+
+	return map[string]any{"OR": []any{map[string]any{"postDraft": false}, map[string]any{"postAuthor": user.ID}}}
 }
 
 // canSee tells whether the viewer may see a post: it is published, or it is theirs.
@@ -64,4 +86,32 @@ func (r *Resolver) postByID(ctx context.Context, id string) (*model.Post, error)
 	post, err := loaders.For(ctx).Posts.Load(ctx, id)
 
 	return r.visiblePost(ctx, post, err)
+}
+
+// recheckCommentVisibility hides a new comment, with the other comments of its post, if the post is a draft by now:
+// one unpublished between createComment's look at it and the comment's creation hid its comments before this one
+// existed. Logged if it fails.
+func (r *Resolver) recheckCommentVisibility(ctx context.Context, comment *model.Comment) {
+	if comment.PostDraft {
+		return
+	}
+
+	found, err := r.Clients.Posts.FindUnique(ctx, &commonspb.Id{Id: comment.Post})
+	if err == nil && !found.GetPublished() {
+		_, err = r.Clients.Comments.SetPostVisibility(ctx, &commentpb.PostVisibility{Post: comment.Post, Draft: true, Author: found.GetAuthor()})
+		if err == nil {
+			comment.PostDraft = true
+		}
+	}
+
+	if err != nil && !gqlerr.IsNotFound(err) {
+		r.Logger.ErrorContext(ctx, "Failed to check the visibility of a new comment", logging.Err(err))
+	}
+}
+
+// setCommentsVisibility records, on every comment of a post, whether it is a draft and who wrote it.
+func (r *Resolver) setCommentsVisibility(ctx context.Context, post string, draft bool, author string) error {
+	_, err := r.Clients.Comments.SetPostVisibility(ctx, &commentpb.PostVisibility{Post: post, Draft: draft, Author: author})
+
+	return err
 }

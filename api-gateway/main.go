@@ -149,7 +149,7 @@ func main() {
 func healthcheck() int {
 	client := &http.Client{Timeout: 3 * time.Second}
 
-	response, err := client.Get(fmt.Sprintf("http://localhost:%s%s", env.String("GRAPHQL_PORT", "3000"), server.ReadinessPath))
+	response, err := client.Get(fmt.Sprintf("http://localhost:%s%s", env.String("GRAPHQL_PORT", "3000"), server.ReadinessPath)) //nolint:noctx // a one-off probe of a local address
 	if err != nil {
 		return 1
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commonspb"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/userpb"
+	"github.com/benjsicam/react-golang-graphql-microservices/internal/logging"
 )
 
 // Users is a page of users.
@@ -81,6 +82,10 @@ func (r *mutationResolver) UpdateProfile(ctx context.Context, data model.UpdateP
 		return nil, err
 	}
 
+	if err := checkAll(checkLength("name", data.Name, MaxNameLength, 1), checkAge(data.Age)); err != nil {
+		return nil, err
+	}
+
 	// The fields whose value differs from the account's, before the update
 	changes := []any{}
 	update := &userpb.User{}
@@ -124,6 +129,10 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 
 	if data == nil {
 		return nil, gqlerr.UserInput(gqlerr.UpdateEmailFailed)
+	}
+
+	if err := checkLength("email", emailText(data.Email), MaxEmailLength, 0); err != nil {
+		return nil, err
 	}
 
 	if err := r.Auth.RateLimiter.Consume(ctx, auth.Hit{Name: "passwordCheckPerAccount", Key: user.ID}); err != nil {
@@ -229,9 +238,28 @@ func (r *mutationResolver) DeleteAccount(ctx context.Context) (*model.DeleteAcco
 		return nil, err
 	}
 
+	// Everything the account wrote goes first: the comments on its posts, its comments and its posts. Each step can run
+	// again, and the account goes last, so that a failure part way leaves it in place for a retry
+	for _, where := range []map[string]any{{"postAuthor": user.ID}, {"author": user.ID}} {
+		if _, err := r.Clients.Comments.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(where)}); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := r.Clients.Posts.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"author": user.ID})}); err != nil {
+		return nil, err
+	}
+
 	count, err := r.Clients.Users.DeleteMany(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": user.ID})})
 	if err != nil {
 		return nil, err
+	}
+
+	// The account is gone by then: the cookies are cleared, and its sessions revoked, whatever happens
+	r.Auth.ClearCookies(ctx)
+
+	if err := r.Auth.RevokeSessions(ctx, user.ID); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to revoke the sessions of a deleted account", logging.Err(err))
 	}
 
 	return &model.DeleteAccountPayload{Count: ptr(int(count.GetCount()))}, nil
@@ -276,7 +304,13 @@ func (r *userResolver) Posts(ctx context.Context, obj *model.User, after *string
 
 // Comments are the user's comments.
 func (r *userResolver) Comments(ctx context.Context, obj *model.User, after *string, before *string, first *int, last *int, orderBy []map[string]any, q *string, where map[string]any) (*model.CommentsConnection, error) {
-	query, err := querybuild.FindMany([]map[string]any{querybuild.Search("text", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
+	// The comments on published posts, and on the viewer's own drafts
+	visible, err := r.visibleComments(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	query, err := querybuild.FindMany([]map[string]any{visible, querybuild.Search("text", q), where}, orderBy, querybuild.Connection{First: first, Last: last, Before: before, After: after})
 	if err != nil {
 		return nil, err
 	}

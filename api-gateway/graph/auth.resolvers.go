@@ -39,6 +39,10 @@ func emailTaken(err error) error {
 
 // Signup creates an account.
 func (r *mutationResolver) Signup(ctx context.Context, data model.SignupUserInput) (*model.UserPayload, error) {
+	if err := checkAll(checkLength("name", &data.Name, MaxNameLength, 1), checkLength("email", emailText(data.Email), MaxEmailLength, 0), checkAge(data.Age)); err != nil {
+		return nil, err
+	}
+
 	if err := r.Auth.RateLimiter.Consume(ctx, auth.Hit{Name: "signupPerIp", Key: clientIP(ctx)}); err != nil {
 		return nil, err
 	}

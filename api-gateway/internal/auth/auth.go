@@ -205,7 +205,7 @@ func (a *Auth) RotateSession(ctx context.Context, session *Session) (bool, error
 func (a *Auth) EndSession(ctx context.Context) error {
 	claims, err := a.refresh.Verify(reqctx.Get(ctx).Cookie(RefreshTokenCookie))
 	if err != nil || claims.Family == "" {
-		return nil
+		return nil //nolint:nilerr // nothing to revoke
 	}
 
 	return a.sessions.Revoke(ctx, claims.Family)
@@ -266,7 +266,7 @@ func (a *Auth) setCookie(ctx context.Context, name, value string, ttl time.Durat
 		return
 	}
 
-	cookie := &http.Cookie{
+	cookie := &http.Cookie{ //nolint:gosec // HttpOnly and SameSite always, Secure in production (HTTPS)
 		Name:     name,
 		Value:    value,
 		Path:     CookiePath,
