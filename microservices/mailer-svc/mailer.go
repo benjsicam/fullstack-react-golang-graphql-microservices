@@ -138,7 +138,8 @@ func NewSMTPSender(config SMTPConfig) (*SMTPSender, error) {
 }
 
 // Send sends one mail, plain text with an HTML alternative, in a client span of the call's trace. The span names the
-// SMTP server, never the recipient, and a failure only by its type: an SMTP server's answer can quote the address.
+// SMTP server, never the recipient. A failure is recorded, and logged by the server, without any email address: an
+// SMTP server's answer can quote the recipient.
 func (s *SMTPSender) Send(ctx context.Context, to string, rendered Rendered) error {
 	message := mail.NewMsg()
 
@@ -161,6 +162,9 @@ func (s *SMTPSender) Send(ctx context.Context, to string, rendered Rendered) err
 
 	if err := s.client.DialAndSendWithContext(ctx, message); err != nil {
 		span.SetAttributes(semconv.ErrorTypeKey.String(fmt.Sprintf("%T", err)))
+
+		err = redactAddresses(err, to)
+		span.RecordError(err)
 		span.SetStatus(codes.Error, "mail not sent")
 
 		return rpcerr.Unavailable(err)
