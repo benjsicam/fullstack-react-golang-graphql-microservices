@@ -327,11 +327,12 @@ func (s *Store) UpdateMany(ctx context.Context, where, data map[string]any) (int
 		}
 
 		count, err := entitycache.Write(ctx, s.cache, s.entity, ids, func(ctx context.Context) (int64, error) {
-			values := slices.Clone(updateArgs.Values)
-			batch := &query.Args{Values: values}
-			update := fmt.Sprintf("UPDATE %s SET %s WHERE id = ANY(%s::uuid[])", s.model.QualifiedTable(), strings.Join(assignments, ", "), batch.Add(ids))
+			update, values, err := s.updateStatement(where, assignments, updateArgs.Values, ids)
+			if err != nil {
+				return 0, err
+			}
 
-			tag, err := s.db.Exec(ctx, update, batch.Values...)
+			tag, err := s.db.Exec(ctx, update, values...)
 
 			return tag.RowsAffected(), err
 		})
@@ -347,6 +348,21 @@ func (s *Store) UpdateMany(ctx context.Context, where, data map[string]any) (int
 
 		after = ids[len(ids)-1]
 	}
+}
+
+// updateStatement is the UPDATE of a batch of the records that a condition matched. It checks the condition again: a
+// record that no longer meets it since it was read is left as it is.
+func (s *Store) updateStatement(where map[string]any, assignments []string, values []any, ids []string) (string, []any, error) {
+	args := &query.Args{Values: slices.Clone(values)}
+
+	condition, err := s.model.Where(args, where)
+	if err != nil {
+		return "", nil, err
+	}
+
+	statement := fmt.Sprintf("UPDATE %s SET %s WHERE %s AND id = ANY(%s::uuid[])", s.model.QualifiedTable(), strings.Join(assignments, ", "), condition, args.Add(ids))
+
+	return statement, args.Values, nil
 }
 
 // IsHealthy is whether the database answers.

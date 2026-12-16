@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
-	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/loaders"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
@@ -115,59 +114,7 @@ func (r *mutationResolver) UpdatePost(ctx context.Context, data model.UpdatePost
 		return nil, err
 	}
 
-	if err := checkAll(checkLength("title", data.Title, MaxTitleLength, 1), checkLength("body", data.Body, MaxBodyLength, 0)); err != nil {
-		return nil, err
-	}
-
-	// The comments of a post that becomes a draft are hidden before it changes, and only when the caller is its
-	// author: if that fails, the post stays published, with its comments
-	if data.Published != nil && !*data.Published {
-		current, err := r.Clients.Posts.FindUnique(ctx, &commonspb.Id{Id: id})
-		if err != nil {
-			return nil, err
-		}
-
-		if current.GetAuthor() == user.ID {
-			if err := r.setCommentsVisibility(ctx, id, true, user.ID); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	// A draft that this update publishes is announced then, as createPost announces a post created published
-	wasDraft := false
-
-	if data.Published != nil && *data.Published {
-		count, err := r.Clients.Posts.Count(ctx, &commonspb.Query{Where: querybuild.Encode(map[string]any{"id": id, "published": false})})
-		if err != nil {
-			return nil, err
-		}
-
-		wasDraft = count.GetCount() > 0
-	}
-
-	updated, err := r.Clients.Posts.Update(clients.AsUser(ctx, user.ID), &postpb.UpdatePostInput{Id: id, Data: &postpb.Post{Title: data.Title, Body: data.Body, Published: data.Published}})
-	if err != nil {
-		return nil, err
-	}
-
-	post := model.PostFrom(updated)
-
-	// Shown again once it is published. A failure is answered as one, so that the client retries: the update is
-	// idempotent
-	if data.Published != nil && *data.Published && post.Published {
-		if err := r.setCommentsVisibility(ctx, id, false, post.Author); err != nil {
-			return nil, err
-		}
-	}
-
-	if wasDraft && post.Published {
-		if err := r.PubSub.Publish(ctx, pubsub.PostAdded, post); err != nil {
-			return nil, err
-		}
-	}
-
-	return &model.PostPayload{Post: post}, nil
+	return r.updatePost(ctx, user, data, id)
 }
 
 // DeletePost deletes one of the signed-in user's posts, with its comments.

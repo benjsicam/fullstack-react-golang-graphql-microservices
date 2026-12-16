@@ -81,7 +81,9 @@ func (r *mutationResolver) CreateComment(ctx context.Context, data model.CreateC
 	comment := model.CommentFrom(created)
 
 	// The post may have been unpublished meanwhile, after its comments were hidden but before this one was created
-	r.recheckCommentVisibility(ctx, comment)
+	if err := r.recheckCommentVisibility(ctx, comment); err != nil {
+		return nil, err
+	}
 
 	// The comment is saved by then: a failure to announce it is logged, so that a retry does not post it twice
 	if err := r.PubSub.Publish(ctx, pubsub.CommentAdded, comment); err != nil {
