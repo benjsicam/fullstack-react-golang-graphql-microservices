@@ -90,41 +90,52 @@ func (r *Resolver) postByID(ctx context.Context, id string) (*model.Post, error)
 	return r.visiblePost(ctx, post, err)
 }
 
-// recheckCommentVisibility hides a new comment, with the other comments of its post, if the post is a draft by now:
-// one unpublished between createComment's look at it and the comment's creation hid its comments before this one
-// existed. A post that cannot be read is taken to be as it was (logged). If hiding fails, the comment is taken back, so
-// that no draft shows it to others, and the error is returned, for the client to retry.
+// recheckCommentVisibility brings a new comment in line with its post, which may have changed between createComment's
+// look at it and the comment's creation: a post unpublished meanwhile hid its comments before this one existed, and a
+// draft published meanwhile showed them. A comment whose post can no longer be read (deleted, or posts-svc failing) is
+// taken back, and so is one that cannot be hidden on a draft, and an error is returned, for the client to retry.
 func (r *Resolver) recheckCommentVisibility(ctx context.Context, comment *model.Comment) error {
-	if comment.PostDraft {
-		return nil
-	}
-
 	found, err := r.Clients.Posts.FindUnique(ctx, &commonspb.Id{Id: comment.Post})
 	if err != nil {
-		if !gqlerr.IsNotFound(err) {
-			r.Logger.ErrorContext(ctx, "Failed to check the visibility of a new comment", logging.Err(err), slog.String("commentId", comment.ID))
-		}
+		r.takeBack(ctx, comment)
 
-		return nil
-	}
-
-	if found.GetPublished() {
-		return nil
-	}
-
-	comment.PostDraft = true
-
-	if _, err := r.Clients.Comments.SetPostVisibility(ctx, &commentpb.PostVisibility{Post: comment.Post, Draft: true, Author: found.GetAuthor()}); err != nil {
-		// Even when the client has gone: the comment must not stay visible
-		where := querybuild.Encode(map[string]any{"id": comment.ID})
-		if _, deleteErr := r.Clients.Comments.DeleteMany(context.WithoutCancel(ctx), &commonspb.Query{Where: where}); deleteErr != nil {
-			r.Logger.ErrorContext(ctx, "Failed to take back a comment on a post that became a draft", logging.Err(deleteErr), slog.String("commentId", comment.ID))
+		if gqlerr.IsNotFound(err) {
+			return gqlerr.UserInput(gqlerr.PostNotFound)
 		}
 
 		return err
 	}
 
+	draft := !found.GetPublished()
+	if comment.PostDraft == draft {
+		return nil
+	}
+
+	if err := r.setCommentsVisibility(ctx, comment.Post, draft, found.GetAuthor()); err != nil {
+		// Left hidden on a post published meanwhile, the comment is its post author's alone until the post changes
+		// again: logged. Left visible on a draft, it would show the draft to others.
+		if !draft {
+			r.Logger.ErrorContext(ctx, "Failed to show a new comment on a post published meanwhile", logging.Err(err), slog.String("commentId", comment.ID))
+
+			return nil
+		}
+
+		r.takeBack(ctx, comment)
+
+		return err
+	}
+
+	comment.PostDraft = draft
+
 	return nil
+}
+
+// takeBack deletes a new comment that must not stay, even when the client has gone (logged if that fails too).
+func (r *Resolver) takeBack(ctx context.Context, comment *model.Comment) {
+	where := querybuild.Encode(map[string]any{"id": comment.ID})
+	if _, err := r.Clients.Comments.DeleteMany(context.WithoutCancel(ctx), &commonspb.Query{Where: where}); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to take back a new comment", logging.Err(err), slog.String("commentId", comment.ID))
+	}
 }
 
 // setCommentsVisibility records, on every comment of a post, whether it is a draft and who wrote it.

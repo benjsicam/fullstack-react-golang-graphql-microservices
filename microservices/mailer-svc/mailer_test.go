@@ -107,3 +107,23 @@ func TestSendFailureIsUnavailable(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestPlainTextQuotesEveryLineOfAComment(t *testing.T) {
+	renderer, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rendered, err := renderer.Render("new-comment", map[string]any{
+		"postAuthor": "Ada\n\nLovelace", "commentAuthor": "Bob", "comment": "First line\r\n\nThird line", "post": "Hello\nWorld",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Names and titles stay on their line, and no line of the comment reads as the mail's own words
+	want := "Hi Ada Lovelace,\n\nBob commented on your post \"Hello World\":\n\n> First line\n>\n> Third line\n"
+	if rendered.Text != want {
+		t.Fatalf("text = %q, want %q", rendered.Text, want)
+	}
+}

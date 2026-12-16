@@ -80,7 +80,8 @@ func (r *mutationResolver) CreateComment(ctx context.Context, data model.CreateC
 
 	comment := model.CommentFrom(created)
 
-	// The post may have been unpublished meanwhile, after its comments were hidden but before this one was created
+	// The post may have been unpublished, or published, meanwhile: its comments were hidden or shown before this one
+	// existed
 	if err := r.recheckCommentVisibility(ctx, comment); err != nil {
 		return nil, err
 	}

@@ -70,9 +70,25 @@ func join(values []any, separator string) string {
 	return strings.Join(texts, separator)
 }
 
+// line is a value on one line of plain text: a line break in a name or a title would otherwise start a paragraph of its
+// own, which would read as the mail's own words.
+func line(value any) string {
+	return strings.Join(strings.Fields(strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(fmt.Sprint(value))), " ")
+}
+
+// quote is text quoted on every line, as mail clients quote, so that no line of it reads as the mail's own words.
+func quote(value any) string {
+	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(fmt.Sprint(value)), "\n")
+	for i, text := range lines {
+		lines[i] = strings.TrimRight("> "+text, " ")
+	}
+
+	return strings.Join(lines, "\n")
+}
+
 // NewRenderer parses every template once.
 func NewRenderer() (*Renderer, error) {
-	functions := map[string]any{"join": join}
+	functions := map[string]any{"join": join, "line": line, "quote": quote}
 
 	renderer := &Renderer{
 		html: make(map[string]*htmltemplate.Template, len(Templates)),

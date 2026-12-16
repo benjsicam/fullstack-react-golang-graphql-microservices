@@ -15,6 +15,7 @@ import (
 
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/graph/model"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/clients"
+	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/gqlerr"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/pubsub"
 	"github.com/benjsicam/react-golang-graphql-microservices/api-gateway/internal/querybuild"
 	"github.com/benjsicam/react-golang-graphql-microservices/gen/proto/commentpb"
@@ -225,10 +226,6 @@ func TestRecheckCommentVisibilityTakesTheCommentBackWhenHidingFails(t *testing.T
 	if !slices.Equal(*f.calls, want) {
 		t.Fatalf("calls = %q, want %q", *f.calls, want)
 	}
-
-	if !created.PostDraft {
-		t.Fatal("the comment of a draft is not marked as one")
-	}
 }
 
 func TestRecheckCommentVisibilityHidesTheCommentsOfADraft(t *testing.T) {
@@ -251,19 +248,91 @@ func TestRecheckCommentVisibilityHidesTheCommentsOfADraft(t *testing.T) {
 }
 
 func TestRecheckCommentVisibilityLeavesTheCommentsOfAPublishedPost(t *testing.T) {
-	for name, findErr := range map[string]error{"published": nil, "unreadable": errUnavailable} {
+	f := newFixture(t)
+	f.posts.current = post(true)
+	created := comment()
+
+	if err := f.resolver.recheckCommentVisibility(t.Context(), created); err != nil {
+		t.Fatalf("recheckCommentVisibility error = %v, want none", err)
+	}
+
+	if len(*f.calls) > 0 {
+		t.Fatalf("calls = %q, want none", *f.calls)
+	}
+}
+
+func TestRecheckCommentVisibilityTakesTheCommentBackWhenThePostCannotBeRead(t *testing.T) {
+	for name, c := range map[string]struct {
+		findErr error
+		want    string
+	}{
+		"deleted":    {status.Error(codes.NotFound, "Record not found."), gqlerr.PostNotFound},
+		"unreadable": {errUnavailable, errUnavailable.Error()},
+	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
-			f.posts.current = post(true)
-			f.posts.findErr = findErr
+			f.posts.findErr = c.findErr
 
-			if err := f.resolver.recheckCommentVisibility(t.Context(), comment()); err != nil {
-				t.Fatalf("recheckCommentVisibility error = %v, want none", err)
+			err := f.resolver.recheckCommentVisibility(t.Context(), comment())
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("recheckCommentVisibility error = %v, want %q", err, c.want)
 			}
 
-			if len(*f.calls) > 0 {
-				t.Fatalf("calls = %q, want none", *f.calls)
+			want := calls{"deleteMany " + querybuild.Encode(map[string]any{"id": "c1"})}
+			if !slices.Equal(*f.calls, want) {
+				t.Fatalf("calls = %q, want %q", *f.calls, want)
 			}
 		})
+	}
+}
+
+func TestRecheckCommentVisibilityShowsTheCommentsOfADraftPublishedMeanwhile(t *testing.T) {
+	f := newFixture(t)
+	f.posts.current = post(true)
+	created := comment()
+	created.PostDraft = true
+
+	if err := f.resolver.recheckCommentVisibility(t.Context(), created); err != nil {
+		t.Fatalf("recheckCommentVisibility error = %v, want none", err)
+	}
+
+	want := calls{"setPostVisibility draft=false"}
+	if !slices.Equal(*f.calls, want) {
+		t.Fatalf("calls = %q, want %q", *f.calls, want)
+	}
+
+	if created.PostDraft {
+		t.Fatal("the comment of a published post is still marked as a draft's")
+	}
+}
+
+func TestUpdatePostShowsTheCommentsAgainWhenHidingThemFails(t *testing.T) {
+	f := newFixture(t)
+	f.posts.current = post(true)
+	f.comments.visibilityErr = errUnavailable
+
+	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(false)}, "p1"); !errors.Is(err, errUnavailable) {
+		t.Fatalf("updatePost error = %v, want %v", err, errUnavailable)
+	}
+
+	want := calls{"setPostVisibility draft=true", "setPostVisibility draft=false"}
+	if !slices.Equal(*f.calls, want) {
+		t.Fatalf("calls = %q, want %q", *f.calls, want)
+	}
+}
+
+func TestUpdatePostHidesTheCommentsAgainOnceThePostIsADraft(t *testing.T) {
+	f := newFixture(t)
+	f.posts.current = post(true)
+	f.posts.updated = post(false)
+
+	if _, err := f.resolver.updatePost(t.Context(), author, model.UpdatePostInput{Published: ptr(false)}, "p1"); err != nil {
+		t.Fatalf("updatePost error = %v, want none", err)
+	}
+
+	// Again after the change: a comment created meanwhile, by someone who found the post published, is hidden too
+	want := calls{"setPostVisibility draft=true", "update", "setPostVisibility draft=true"}
+	if !slices.Equal(*f.calls, want) {
+		t.Fatalf("calls = %q, want %q", *f.calls, want)
 	}
 }

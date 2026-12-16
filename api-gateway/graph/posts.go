@@ -21,8 +21,8 @@ func (r *Resolver) updatePost(ctx context.Context, user *model.User, data model.
 	}
 
 	// The comments of a post that becomes a draft are hidden before it changes, and only when the caller is its
-	// author: if that fails, the post stays published, with its comments
-	hidden := false
+	// author: if that fails, the post stays published, with its comments (shown again if some were hidden by then)
+	unpublishing, wasPublished := false, false
 
 	if data.Published != nil && !*data.Published {
 		current, err := r.Clients.Posts.FindUnique(ctx, &commonspb.Id{Id: id})
@@ -31,11 +31,15 @@ func (r *Resolver) updatePost(ctx context.Context, user *model.User, data model.
 		}
 
 		if current.GetAuthor() == user.ID {
+			unpublishing, wasPublished = true, current.GetPublished()
+
 			if err := r.setCommentsVisibility(ctx, id, true, user.ID); err != nil {
+				if wasPublished {
+					r.showCommentsAgain(ctx, id, user.ID)
+				}
+
 				return nil, err
 			}
-
-			hidden = current.GetPublished()
 		}
 	}
 
@@ -53,12 +57,9 @@ func (r *Resolver) updatePost(ctx context.Context, user *model.User, data model.
 
 	updated, err := r.Clients.Posts.Update(clients.AsUser(ctx, user.ID), &postpb.UpdatePostInput{Id: id, Data: &postpb.Post{Title: data.Title, Body: data.Body, Published: data.Published}})
 	if err != nil {
-		// The post did not change: its comments, hidden for it, are shown again, even when the client has gone (logged if
-		// that fails too)
-		if hidden {
-			if showErr := r.setCommentsVisibility(context.WithoutCancel(ctx), id, false, user.ID); showErr != nil {
-				r.Logger.ErrorContext(ctx, "Failed to show again the comments of a post that stayed published", logging.Err(showErr), slog.String("postId", id))
-			}
+		// The post did not change: its comments, hidden for it, are shown again
+		if wasPublished {
+			r.showCommentsAgain(ctx, id, user.ID)
 		}
 
 		return nil, err
@@ -66,10 +67,19 @@ func (r *Resolver) updatePost(ctx context.Context, user *model.User, data model.
 
 	post := model.PostFrom(updated)
 
-	// Announced first: a retry after a failure below finds the post published already, and would not announce it. The
-	// post is saved by then, so a failure to announce it is logged
+	// Hidden again once the post is a draft: a comment created meanwhile, by someone who found the post published, is
+	// hidden too (createComment checks the post once more after it creates one). A failure is answered as one, so that
+	// the client retries: the update is idempotent
+	if unpublishing && !post.Published {
+		if err := r.setCommentsVisibility(ctx, id, true, user.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	// Announced first, even when the client has gone: a retry after a failure below finds the post published already,
+	// and would not announce it. The post is saved by then, so a failure to announce it is logged
 	if wasDraft && post.Published {
-		if err := r.PubSub.Publish(ctx, pubsub.PostAdded, post); err != nil {
+		if err := r.PubSub.Publish(context.WithoutCancel(ctx), pubsub.PostAdded, post); err != nil {
 			r.Logger.ErrorContext(ctx, "Failed to announce a published post", logging.Err(err), slog.String("postId", id))
 		}
 	}
@@ -83,4 +93,12 @@ func (r *Resolver) updatePost(ctx context.Context, user *model.User, data model.
 	}
 
 	return &model.PostPayload{Post: post}, nil
+}
+
+// showCommentsAgain shows again the comments of a post that stays published, even when the client has gone (logged if
+// that fails).
+func (r *Resolver) showCommentsAgain(ctx context.Context, post, author string) {
+	if err := r.setCommentsVisibility(context.WithoutCancel(ctx), post, false, author); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to show again the comments of a post that stayed published", logging.Err(err), slog.String("postId", post))
+	}
 }
