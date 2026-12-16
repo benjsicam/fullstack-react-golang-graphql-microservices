@@ -80,28 +80,29 @@ func (r *mutationResolver) Signup(ctx context.Context, data model.SignupUserInpu
 // Login signs in with an email and a password, and sets the session's cookies.
 func (r *mutationResolver) Login(ctx context.Context, data model.LoginUserInput) (*model.UserPayload, error) {
 	account := auth.AccountKey(string(data.Email))
+	failures := auth.LoginFailures(account, clientIP(ctx))
 
-	// Counted before the account is looked up, and the same for every email, known or not
-	if err := r.Auth.RateLimiter.Consume(ctx, auth.Hit{Name: "loginPerIp", Key: clientIP(ctx)}, auth.Hit{Name: "loginPerAccount", Key: account}); err != nil {
+	// Checked before the account is looked up, and the same for every email, known or not. Each attempt reserves a
+	// failure against the account at once, so that parallel attempts cannot all pass a limit that none has reached
+	// yet; a login that works gives its reservation back (with the counts cleared), so that only failures count
+	if err := r.Auth.RateLimiter.Consume(ctx, auth.Hit{Name: "loginPerIp", Key: clientIP(ctx)}); err != nil {
+		return nil, err
+	}
+
+	if err := r.Auth.RateLimiter.Reserve(ctx, failures...); err != nil {
 		return nil, err
 	}
 
 	// An unknown email gets the same answer, after the same work, as a wrong password, so that neither the message nor
 	// the response time tells whether an account exists
-	// The password hash comes only when select asks for it
-	byEmailWithPassword := byEmail(data.Email)
-	byEmailWithPassword.Select = userFieldsWithPassword
+	found, version, matches, err := r.checkLogin(ctx, data)
+	if err != nil {
+		// Not a failed login, but a failed check: it does not count against the account
+		if releaseErr := r.Auth.RateLimiter.Release(context.WithoutCancel(ctx), failures...); releaseErr != nil {
+			r.Logger.ErrorContext(ctx, "Failed to release a login reservation", logging.Err(releaseErr))
+		}
 
-	found, err := r.Clients.Users.FindFirst(ctx, byEmailWithPassword)
-	if err != nil && !gqlerr.IsNotFound(err) {
 		return nil, err
-	}
-
-	matches := false
-	if found != nil {
-		matches = r.Auth.Passwords.Compare(data.Password, found.GetPassword())
-	} else {
-		r.Auth.Passwords.CompareDummy(data.Password)
 	}
 
 	if !matches {
@@ -111,12 +112,12 @@ func (r *mutationResolver) Login(ctx context.Context, data model.LoginUserInput)
 		return nil, gqlerr.UserInput(gqlerr.LoginFailed)
 	}
 
-	if err := r.Auth.RateLimiter.Reset(ctx, "loginPerAccount", account); err != nil {
+	if err := r.Auth.RateLimiter.Reset(ctx, failures...); err != nil {
 		return nil, err
 	}
 
 	user := model.UserFrom(found)
-	if err := r.Auth.StartSession(ctx, user); err != nil {
+	if err := r.Auth.StartSession(ctx, user, version); err != nil {
 		return nil, err
 	}
 
@@ -251,9 +252,17 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, data model.ResetPa
 
 	user := model.UserFrom(updated)
 
+	// The password has changed and the link is spent, so what follows is logged if it fails, not answered as a failed
+	// reset: the user would retry with a link that no longer works, and miss the mail that the password changed.
+
+	// And again once it has: a login that checked the old password while it was changing gets no lasting session
+	if err := r.Auth.RevokeSessions(ctx, user.ID); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to end the sessions of an account after a password reset", "userId", user.ID, logging.Err(err))
+	}
+
 	// Whoever locked the account out with wrong passwords no longer stops its owner from logging in
-	if err := r.Auth.RateLimiter.Reset(ctx, "loginPerAccount", auth.AccountKey(string(user.Email))); err != nil {
-		return false, err
+	if err := r.Auth.RateLimiter.Reset(ctx, auth.LoginFailures(auth.AccountKey(string(user.Email)), clientIP(ctx))...); err != nil {
+		r.Logger.ErrorContext(ctx, "Failed to clear the login failures of an account after a password reset", logging.Err(err))
 	}
 
 	r.Mailer.Send(ctx, "password-changed", string(user.Email), map[string]any{"name": user.Name})

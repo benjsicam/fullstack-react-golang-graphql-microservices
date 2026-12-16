@@ -167,7 +167,7 @@ func (r *mutationResolver) UpdateEmail(ctx context.Context, data *model.UpdateEm
 
 	result := model.UserFrom(updated)
 
-	if err := r.Auth.RateLimiter.Reset(ctx, "passwordCheckPerAccount", user.ID); err != nil {
+	if err := r.Auth.RateLimiter.Reset(ctx, auth.Hit{Name: "passwordCheckPerAccount", Key: user.ID}); err != nil {
 		return nil, err
 	}
 
@@ -218,7 +218,7 @@ func (r *mutationResolver) UpdatePassword(ctx context.Context, data *model.Updat
 
 	result := model.UserFrom(updated)
 
-	if err := r.Auth.RateLimiter.Reset(ctx, "passwordCheckPerAccount", user.ID); err != nil {
+	if err := r.Auth.RateLimiter.Reset(ctx, auth.Hit{Name: "passwordCheckPerAccount", Key: user.ID}); err != nil {
 		return nil, err
 	}
 
